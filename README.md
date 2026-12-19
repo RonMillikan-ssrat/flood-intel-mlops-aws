@@ -1,1 +1,59 @@
 # flood-intel-mlops
+
+Taking flood science from a researcher's notebook to a production system.
+
+The project follows the path a first software engineer on a small flood science team would take:
+start from the kind of notebooks a scientist writes, then add packaging, tests, experiment tracking,
+containers, CI/CD, orchestration, cloud processing, monitoring and, finally, flood *prediction*
+from hydrologic forecasts. Each phase is a separate, documented step, so the history shows
+*why* each piece was added, not only what it is.
+
+## The science problem
+
+1. **Flood mapping (observed):** given a synthetic aperture radar (SAR) image, mark which pixels are
+   flood water. Calm water reflects radar away from the satellite, so it appears dark. A threshold
+   gets surprisingly far, and a learned model does better around vegetation, cities and wind-roughened water.
+2. **Flood prediction (forecast):** given river-flow forecasts, estimate where and when flooding is
+   likely *before* a satellite sees it.
+
+## Data
+
+All data is public. Nothing large is committed (see [`data/README.md`](data/README.md)).
+
+| Source | What it is | Role here |
+|---|---|---|
+| [ICEYE Open SAR Data](https://iceye-open-data-catalog.s3.amazonaws.com/catalog.json) | ~730 X-band SAR scenes (GRD, SLC) as cloud-optimized GeoTIFFs, with a STAC catalog | Inference on real ICEYE scenes |
+| [Sen1Floods11](https://github.com/cloudtostreet/Sen1Floods11) | Hand-labeled flood chips from Sentinel-1 (C-band) | Training and evaluation labels |
+| [NOAA National Water Model](https://registry.opendata.aws/noaa-nwm-pds/) | Streamflow forecasts for US rivers | Predictive phase |
+
+**Known limitation, kept on purpose:** the open ICEYE data has no flood labels, so models are trained on
+Sentinel-1 (C-band, 10 m) and applied to ICEYE (X-band, metre-scale). This *domain shift* is
+measured and monitored in later phases instead of being hidden.
+
+## Roadmap
+
+| Phase | Topic | What it adds | Status |
+|---|---|---|---|
+| 0 | [Project skeleton](docs/phases/00-skeleton.md) | uv, pytest, ruff, mypy, pre-commit, CI | ✅ Done |
+| 1 | Scientist notebooks | Threshold baseline, PyTorch U-Net, ICEYE inference, written as a researcher would | ⏳ Next |
+| 2 | Productize | `src/` package, typed configs, CLI, unit and golden tests | ⬜ |
+| 3 | Tracking and registry | MLflow runs, model versions, `champion`/`challenger` aliases | ⬜ |
+| 4 | Containers | Docker images for training and inference, docker-compose stack | ⬜ |
+| 5 | CI/CD | Image builds, model smoke tests, release workflow | ⬜ |
+| 6 | Orchestration | Airflow DAGs: scheduling, retries, backfills, recovery | ⬜ |
+| 7 | Cloud | Terraform, object storage, scaled scene processing with Dask | ⬜ |
+| 8 | Kubeflow | Training pipeline on Kubernetes (kind locally) | ⬜ |
+| 9 | Monitoring | Input and prediction drift, alerts, a rollback drill | ⬜ |
+| 10 | Prediction | NOAA National Water Model forecasts → flood likelihood | ⬜ |
+
+Design decisions are recorded as [Architecture Decision Records](docs/adr/).
+
+## Quick start
+
+Requires [uv](https://docs.astral.sh/uv/).
+
+```bash
+make install      # create .venv, install dependencies, install git hooks
+make check        # lint + type-check + fast tests (what CI runs)
+make test         # full test suite with coverage
+```
