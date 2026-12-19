@@ -1,0 +1,9 @@
+{
+  "threshold_vv_db": -12.36328125,
+  "test_iou_global_otsu": 0.32236220227313894,
+  "test_iou_per_chip_otsu": 0.21098740376805708,
+  "threshold_tuned_vv_db": -16.75,
+  "test_iou_tuned": 0.4641142766270861,
+  "n_train": 252,
+  "n_test": 90
+}
