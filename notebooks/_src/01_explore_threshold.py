@@ -52,7 +52,9 @@ for split in ["train", "valid", "test"]:
 
 
 def read_split(split):
-    df = pd.read_csv(f"{DATA_DIR}/splits/flood_{split}_data.csv", header=None, names=["s1", "label"])
+    df = pd.read_csv(
+        f"{DATA_DIR}/splits/flood_{split}_data.csv", header=None, names=["s1", "label"]
+    )
     df["split"] = split
     return df
 
@@ -79,6 +81,7 @@ print(chips.region.value_counts())
 
 # %% [markdown]
 # ## Load everything into memory (it's small: ~430 chips)
+
 
 # %%
 def load(row):
@@ -169,6 +172,7 @@ print("test IoU (global Otsu):", round(iou(pred_global, lab[test], m), 3))
 #
 # This adapts to each scene, but breaks when a chip has almost no water (Otsu always splits
 # the histogram into two classes, even when there is only one).
+
 
 # %%
 def otsu_chip(x):

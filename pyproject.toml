@@ -87,7 +87,7 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 # Notebooks are the scientists' exploratory code (phase 1); keep lint light there.
-"notebooks/*.ipynb" = ["E402", "E501", "B018", "F841"]
+"notebooks/**" = ["E402", "E501", "B018", "B905", "F841", "RUF001", "RUF003"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
