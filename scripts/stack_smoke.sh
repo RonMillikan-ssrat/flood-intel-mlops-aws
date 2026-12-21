@@ -3,7 +3,7 @@
 # train -> register -> model check -> promote (gate) -> evaluate through the registry -> list.
 # Uses 4 chips per split and 1 epoch: it tests the plumbing, not the model (~1 min).
 # Such a model meets the contract but not the behaviour checks, so the gate must reject it.
-# Needs data/sen1floods11 (or network access: missing chips are downloaded).
+# Downloads the first 4 Sen1Floods11 chips per split (~21 MB) into data/ if they are missing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -22,6 +22,7 @@ trap cleanup EXIT
 
 dc up -d --wait --quiet-pull
 quick=(--max-chips 4)
+run data download "${quick[@]}" >/dev/null  # skips files already there
 run train "${quick[@]}" --epochs 1 --model /tmp/smoke.pt --register >/dev/null
 run model check --contract-only --model models:/floodintel-unet-vv@challenger \
     | grep -q '"passed": true'
