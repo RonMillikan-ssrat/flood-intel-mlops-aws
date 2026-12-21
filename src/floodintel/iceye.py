@@ -12,6 +12,8 @@ Everything stays in the GRD's own grid (rows = ground range, columns = azimuth f
 from __future__ import annotations
 
 import json
+import os
+import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -281,6 +283,10 @@ def write_water_map(
 
     Band 1: U-Net water probability in percent (0-100). Band 2: threshold water mask (0/1).
     255 = no data in both. Reproject with `gdalwarp` if a map projection is needed.
+
+    Written to a temporary `<out>.<random>.part` and renamed when complete: a map that exists
+    is a finished map, and two writers of the same map (an orphaned task and its retry) never
+    share a file; the last complete one wins.
     """
     f = scene.block
     with rasterio.open(grd_path) as src:
@@ -291,9 +297,26 @@ def write_water_map(
     nodata = ~np.isfinite(scene.db)
     b1 = np.where(nodata, 255, np.round(np.nan_to_num(prob) * 100)).astype(np.uint8)
     b2 = np.where(nodata, 255, threshold_mask).astype(np.uint8)
-    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    part = out.with_name(f"{out.name}.{uuid.uuid4().hex[:12]}.part")
+    try:
+        _write_map(part, b1, b2, scaled, crs, tags)
+        os.replace(part, out)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def _write_map(
+    part: Path,
+    b1: np.ndarray,
+    b2: np.ndarray,
+    scaled: list[GroundControlPoint],
+    crs: object,
+    tags: dict[str, str],
+) -> None:
     with rasterio.open(
-        out_path,
+        part,
         "w",
         driver="GTiff",
         height=b1.shape[0],

@@ -40,8 +40,8 @@ measured and monitored in later phases instead of being hidden.
 | 3 | [Tracking and registry](docs/phases/03-tracking-registry.md) | MLflow runs, model versions, `champion`/`challenger` aliases | ✅ Done |
 | 4 | [Containers](docs/phases/04-containers.md) | One job image for training and inference, MLflow server + PostgreSQL in docker compose | ✅ Done |
 | 5 | [CI/CD](docs/phases/05-ci-cd.md) | Image builds and stack smoke test in CI, model smoke test as a promotion gate, tagged releases to GHCR | ✅ Done |
-| 6 | Orchestration | Airflow DAGs: scheduling, retries, backfills, recovery | ⏳ Next |
-| 7 | Cloud | Terraform, object storage, scaled scene processing with Dask | ⬜ |
+| 6 | [Orchestration](docs/phases/06-orchestration.md) | Airflow DAGs: daily ICEYE water maps with the champion, retraining behind the gate; retries, backfills, idempotent re-runs | ✅ Done |
+| 7 | Cloud | Terraform, object storage, scaled scene processing with Dask | ⏳ Next |
 | 8 | Kubeflow | Training pipeline on Kubernetes (kind locally) | ⬜ |
 | 9 | Monitoring | Input and prediction drift, alerts, a rollback drill | ⬜ |
 | 10 | Prediction | NOAA National Water Model forecasts → flood likelihood | ⬜ |
@@ -70,6 +70,8 @@ uv run floodintel registry promote                 # model check, then champion 
 uv run floodintel evaluate --model models:/floodintel-unet-vv@champion
 uv run floodintel iceye check <GRD.tif>            # calibration gates; exit 3 if a scene fails
 uv run floodintel iceye map <GRD.tif> --model models:/floodintel-unet-vv@champion --out water.tif
+uv run floodintel iceye discover --date 2026-08-27  # scan-mode scenes acquired that day (open data)
+uv run floodintel iceye download <item URL>         # its GRD into data/iceye/, skipped if complete
 make mlflow-ui                                     # browse runs and the registry
 ```
 
@@ -84,6 +86,18 @@ docker compose run --rm floodintel iceye map data/iceye/<GRD.tif> \
     --model models:/floodintel-unet-vv@champion --out data/iceye/out/water.tif
 make stack-smoke                                   # train -> gate -> promote -> evaluate, throwaway stack
 make stack-down
+```
+
+Scheduled with Airflow (see [phase 6](docs/phases/06-orchestration.md)): new ICEYE open-data
+scenes are mapped daily with the champion; past days by backfill; retraining is triggered by hand.
+
+```bash
+make airflow-up                                    # stack + Airflow; UI on http://localhost:8080
+docker compose exec airflow-scheduler airflow dags unpause iceye_water_maps
+docker compose exec airflow-scheduler airflow backfill create --dag-id iceye_water_maps \
+    --from-date 2026-08-26 --to-date 2026-08-28   # maps in data/maps/, reports in data/airflow/
+docker compose exec airflow-scheduler airflow dags trigger retrain_promote --conf '{"seed": 2}'
+make airflow-test airflow-smoke                    # DAG tests; one real run on a throwaway stack
 ```
 
 Releases (see [phase 5](docs/phases/05-ci-cd.md)): bump `version` in `pyproject.toml`, then

@@ -96,6 +96,12 @@ select = [
     "RUF",
 ]
 
+[tool.ruff.lint.isort]
+# airflow/ and docker/ (folders here) would otherwise make those packages look first-party to some ruff
+# versions; floodintel_jobs is the DAG folder's own helper module.
+known-third-party = ["airflow", "docker"]
+known-first-party = ["floodintel", "floodintel_jobs"]
+
 [tool.ruff.lint.per-file-ignores]
 # Notebooks are the scientists' exploratory code (phase 1); keep lint light there.
 "notebooks/**" = ["E402", "E501", "B018", "B905", "F841", "RUF001", "RUF003"]

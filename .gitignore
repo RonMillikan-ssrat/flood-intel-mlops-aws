@@ -33,3 +33,6 @@ mlartifacts/
 .vscode/
 .idea/
 .DS_Store
+
+# Local docker compose settings (proxy CA, UIDs)
+.env

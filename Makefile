@@ -1,5 +1,9 @@
 .PHONY: help install lint format typecheck test test-fast test-golden mlflow-ui check clean \
-	images stack-up stack-down stack-smoke
+	images stack-up stack-down stack-smoke airflow-up airflow-down airflow-dags airflow-test airflow-smoke
+
+# Local settings for docker compose (.env, not committed: proxy CA, UIDs) apply to make too.
+-include .env
+export $(shell sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' .env 2>/dev/null)
 
 # Phase 4: baked into the image (git.commit / git.dirty tags of tracked runs), and the host
 # user that compose jobs write ./data files as. DOCKER_BUILD_FLAGS: e.g. a proxy CA secret.
@@ -8,6 +12,10 @@ export GIT_DIRTY := $(shell git status --porcelain --untracked-files=no 2>/dev/n
 export FLOODINTEL_UID ?= $(shell id -u)
 export FLOODINTEL_GID ?= $(shell id -g)
 DOCKER_BUILD_FLAGS ?=
+# Phase 6: Airflow's jobs mount ./data by its host path, and the scheduler joins the group
+# that owns the Docker socket.
+export FLOODINTEL_HOST_DATA_DIR ?= $(CURDIR)/data
+export DOCKER_GID ?= $(shell stat -c %g /var/run/docker.sock 2>/dev/null || echo 0)
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -52,6 +60,23 @@ stack-down:  ## Stop the stack; runs and models stay in its volumes
 
 stack-smoke:  ## Train/register/promote/evaluate through a throwaway stack (~1 min)
 	scripts/stack_smoke.sh
+
+airflow-up:  ## Stack + Airflow (UI on http://localhost:8080); DAGs start paused
+	docker compose --profile airflow up -d --wait
+
+airflow-down:  ## Stop the stack and Airflow; volumes are kept
+	docker compose --profile airflow down
+
+AIRFLOW_IMAGE := apache/airflow:3.4.1-python3.12@sha256:b988b8debfe3aa993395fb5d276547e50c0e4dd38f53ecac457cb38586b8e3e7
+airflow-test:  ## DAG tests inside the Airflow image (Airflow is not a package dependency)
+	docker run --rm -v $(CURDIR)/airflow:/opt/airflow/repo:ro 		$(if $(FLOODINTEL_CA_BUNDLE),-v $(FLOODINTEL_CA_BUNDLE):/tmp/ca.crt:ro -e PIP_CERT=/tmp/ca.crt) 		-e AIRFLOW__CORE__LOAD_EXAMPLES=false $(AIRFLOW_IMAGE) bash -c 		"pip install -q --no-cache-dir pytest==9.2.0 && python -m pytest -q -p no:cacheprovider /opt/airflow/repo/tests"
+
+airflow-smoke:  ## One real Airflow run of iceye_water_maps on a throwaway stack (~1.5 min)
+	scripts/airflow_smoke.sh
+
+airflow-dags:  ## DAG import errors (none expected) and the DAG list
+	docker compose --profile airflow exec -T airflow-scheduler airflow dags list-import-errors
+	docker compose --profile airflow exec -T airflow-scheduler airflow dags list
 
 check: lint typecheck test-fast  ## What CI runs on every push
 

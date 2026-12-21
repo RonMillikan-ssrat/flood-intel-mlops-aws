@@ -1,3 +1,4 @@
+import dataclasses
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -110,6 +111,32 @@ def test_cli_iceye_map(
     # threshold at -16.75 dB on land -8 / water -22: the water band is 50 of 256 rows
     assert summary["water_frac_threshold"] == pytest.approx(50 / 256, abs=0.02)
     assert out.exists()
+    assert not list(tmp_path.glob("*.part"))  # written atomically
+    assert summary["reused"] is False
+
+    # rerun (a retried or backfilled task): same model version -> the finished map is reused
+    grd = str(make_grd())
+    argv = ["iceye", "map", grd, "--model", cfg.model_path, "--out", str(out), "--skip-existing"]
+    mtime = out.stat().st_mtime_ns
+    assert main(argv) == 0
+    again = json.loads(capsys.readouterr().out)
+    assert again["reused"] is True
+    assert again["water_frac_unet"] == summary["water_frac_unet"]
+    assert out.stat().st_mtime_ns == mtime
+    # another model -> mapped again
+    other = dataclasses.replace(cfg, model_path=str(tmp_path / "m2.pt"), seed=1)
+    train(other, data)
+    argv[4] = other.model_path
+    assert main(argv) == 0
+    assert json.loads(capsys.readouterr().out)["reused"] is False
+
+
+def test_cli_registry_resolve_plain_path(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["registry", "resolve", "data/models/x.pt"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "model": "data/models/x.pt",
+        "model_resolved": "data/models/x.pt",
+    }
 
 
 def test_cli_iceye_map_refuses_failed_gate(

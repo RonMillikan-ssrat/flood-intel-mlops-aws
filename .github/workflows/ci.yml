@@ -1,7 +1,8 @@
 # Every push and pull request, and called by release.yml before anything is published.
 #   check:  lint, type-check, CLI smoke, fast tests (synthetic data; ADR 0004: CPU torch)
 #   images: build both images (layer cache in GitHub Actions), then the compose stack smoke
-#           test: train -> register -> model check -> promotion gate -> evaluate, ~1 min
+#           test: train -> register -> model check -> promotion gate -> evaluate, ~1 min;
+#           then the DAG tests and one Airflow run of iceye_water_maps (phase 6)
 # Golden tests against the real dataset (`make test-golden`) download ~677 MB and are not run here.
 name: ci
 
@@ -79,3 +80,9 @@ jobs:
 
       - name: Stack smoke test  # make sets GIT_COMMIT and the job user's UID
         run: make stack-smoke
+
+      - name: DAG tests (inside the Airflow image)
+        run: make airflow-test
+
+      - name: Airflow smoke test  # own throwaway stack and tiny champion; prints logs on failure
+        run: make airflow-smoke

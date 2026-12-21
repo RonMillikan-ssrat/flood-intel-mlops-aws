@@ -6,6 +6,8 @@
     floodintel evaluate --model F       U-Net vs threshold on the test split
     floodintel iceye check GRD...       calibration gates, no full read
     floodintel iceye map GRD --model F  calibrate, run both methods, write a GeoTIFF
+    floodintel iceye discover --date D  open-data scenes acquired on a day
+    floodintel iceye download ITEM      fetch a scene's GRD
     floodintel registry list            model versions and aliases
     floodintel model check --model F    smoke test: contract and behaviour, no dataset
     floodintel registry promote         challenger -> champion if it passes the model check
@@ -182,12 +184,18 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
     from floodintel.threshold import ThresholdModel
 
     cfg = load_config(IceyeConfig, args.config)
+    resolved = _pinned(args.model)
+    if args.skip_existing and Path(args.out).exists():
+        previous = _existing_map_summary(args.out, resolved)
+        if previous is not None:
+            log.info("%s exists and was made with %s: not mapped again", args.out, resolved)
+            _emit({**previous, "reused": True}, args.out_json)
+            return 0
     report = check_calibration(args.grd, cfg)
     if not report.passed and not args.force:
         log.error("calibration gate failed: %s (use --force to map anyway)", report.reasons)
         _emit({"calibration": report.to_dict(), "mapped": False}, args.out_json)
         return EXIT_GATE_FAILED
-    resolved = _pinned(args.model)
     model, card = _load_model(resolved, args.notebook_checkpoint)
     threshold = ThresholdModel(args.threshold_db)
 
@@ -210,6 +218,7 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
         "water_frac_unet": int(unet.sum()) / max(n, 1),
         "water_frac_threshold": int(thr.sum()) / max(n, 1),
         "agreement_iou": int((unet & thr).sum()) / max(int((unet | thr).sum()), 1),
+        "reused": False,
     }
     write_water_map(
         args.out,
@@ -227,6 +236,42 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
         },
     )
     _emit(summary, args.out_json)
+    return 0
+
+
+def _existing_map_summary(path: str, resolved: str) -> dict[str, Any] | None:
+    """The summary stored in a finished map, if it was made with the same model version."""
+    import rasterio
+
+    with rasterio.open(path) as src:
+        tags = src.tags()
+    if tags.get("model_resolved") != resolved or "summary" not in tags:
+        return None
+    summary: dict[str, Any] = json.loads(tags["summary"])
+    return summary
+
+
+def cmd_iceye_discover(args: argparse.Namespace) -> int:
+    from datetime import date
+
+    from floodintel.iceye_catalog import discover
+
+    day = date.fromisoformat(args.date)
+    modes = tuple(m.strip() for m in args.modes.split(",") if m.strip())
+    scenes = [s.to_dict() for s in discover(day, modes, args.catalog)]
+    _emit({"date": day.isoformat(), "modes": list(modes), "scenes": scenes}, args.out)
+    return 0
+
+
+def cmd_iceye_download(args: argparse.Namespace) -> int:
+    from floodintel.iceye_catalog import download_grd
+
+    _emit(download_grd(args.item_url, args.dir).to_dict(), args.out)
+    return 0
+
+
+def cmd_registry_resolve(args: argparse.Namespace) -> int:
+    _emit({"model": args.model, "model_resolved": _pinned(args.model)}, args.out)
     return 0
 
 
@@ -363,7 +408,27 @@ def build_parser() -> argparse.ArgumentParser:
     im.add_argument("--threshold-db", type=float, default=-16.75)
     im.add_argument("--config", help="TOML file with IceyeConfig fields")
     im.add_argument("--force", action="store_true", help="map even if a calibration gate fails")
+    im.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="if --out exists and was made with the same model version, reuse it",
+    )
     im.set_defaults(func=cmd_iceye_map)
+
+    from floodintel.iceye_catalog import CATALOG, DEFAULT_MODES
+
+    idc = i.add_parser("discover", help="open-data scenes acquired on a day (UTC)")
+    idc.add_argument("--date", required=True, help="YYYY-MM-DD")
+    idc.add_argument("--modes", default=",".join(DEFAULT_MODES), help="comma-separated")
+    idc.add_argument("--catalog", default=CATALOG)
+    out(idc)
+    idc.set_defaults(func=cmd_iceye_discover)
+
+    idl = i.add_parser("download", help="fetch a scene's GRD (skipped if already complete)")
+    idl.add_argument("item_url", help="STAC item URL, as `discover` lists it")
+    idl.add_argument("--dir", default="data/iceye")
+    out(idl)
+    idl.set_defaults(func=cmd_iceye_download)
 
     mc = sub.add_parser("model", help="model checks").add_subparsers(
         dest="model_cmd", required=True
@@ -384,6 +449,11 @@ def build_parser() -> argparse.ArgumentParser:
     rl = r.add_parser("list", help="versions, aliases and tags")
     rl.add_argument("--name", default="floodintel-unet-vv")
     rl.set_defaults(func=cmd_registry_list)
+
+    rr = r.add_parser("resolve", help="the version a models:/name@alias URI points to now")
+    rr.add_argument("model")
+    out(rr)
+    rr.set_defaults(func=cmd_registry_resolve)
 
     rp = r.add_parser(
         "promote",
