@@ -1,0 +1,25 @@
+{
+  "model": "U-Net, VV only",
+  "params_m": 1.942289,
+  "epochs": 40,
+  "best_epoch": 32,
+  "train_minutes_cpu": 46.833477421601614,
+  "input_clip_db": [
+    -25.67333549499512,
+    -0.8825065541267474
+  ],
+  "cut_off": 0.5,
+  "valid_iou_unet": 0.5921805310100827,
+  "valid_iou_threshold": 0.4654252307616463,
+  "test_iou_unet": 0.5684230607400691,
+  "test_iou_unet_cut05": 0.5684230607400691,
+  "test_iou_threshold": 0.4641142766270861,
+  "test_iou_diff_ci95": [
+    0.07035275563632834,
+    0.14095969657464902
+  ],
+  "n_train": 252,
+  "n_valid": 89,
+  "n_test": 90,
+  "seed": 0
+}

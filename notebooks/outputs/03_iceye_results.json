@@ -1,0 +1,267 @@
+{
+  "framing": "open-water mapping on scenes with lots of water; no labels, no flood event association",
+  "threshold_db": -16.75,
+  "unet_cut_off": 0.5,
+  "candidates": [
+    {
+      "scene": "ICEYE_WHB8JZ_20260922T171146Z_10548614_X47_SM",
+      "mode": "stripmap",
+      "date": "2026-09-22",
+      "processor": "ICEYE_P_1.18.2",
+      "spacing_m": "2.3 x 2.5",
+      "incidence_deg": "30-33",
+      "calibration_factor": 7.853212720798504e-07,
+      "dn_p1_over_median": 0.9516718179263838,
+      "median_sigma0_db": 9.977033373996253
+    },
+    {
+      "scene": "ICEYE_TGZMP3_20260827T233008Z_10401436_X63_SCW",
+      "mode": "scan",
+      "date": "2026-08-27",
+      "processor": "ICEYE_P_1.18.1",
+      "spacing_m": "12.0 x 12.0",
+      "incidence_deg": "16-34",
+      "calibration_factor": 7.208901989002311e-07,
+      "dn_p1_over_median": 0.10674157303370786,
+      "median_sigma0_db": -6.8704836497263555
+    },
+    {
+      "scene": "ICEYE_W4G6XX_20260828T204137Z_10406432_X38_SM",
+      "mode": "stripmap",
+      "date": "2026-08-28",
+      "processor": "ICEYE_P_1.18.1",
+      "spacing_m": "2.3 x 2.5",
+      "incidence_deg": "22-26",
+      "calibration_factor": 6.741584630171737e-07,
+      "dn_p1_over_median": 0.9482157231016903,
+      "median_sigma0_db": 9.714807762940076
+    },
+    {
+      "scene": "ICEYE_TUG9WS_20241001T040947Z_4271787_X2_SC",
+      "mode": "scan",
+      "date": "2024-10-01",
+      "processor": "ICEYE_P_1.17.5",
+      "spacing_m": "6.0 x 6.0",
+      "incidence_deg": "23-34",
+      "calibration_factor": 2.4708894147923418e-05,
+      "dn_p1_over_median": 0.11206896551724138,
+      "median_sigma0_db": 1.2382927867227635
+    }
+  ],
+  "scenes": {
+    "ICEYE_TGZMP3_20260827T233008Z_10401436_X63_SCW": {
+      "spacing_m": 12,
+      "block": 1,
+      "boxcar": 2,
+      "looks_approx": 4,
+      "cf": 7.208901989002311e-07,
+      "shape": [
+        17233,
+        26156
+      ],
+      "incidence_deg": [
+        16.071905012500018,
+        33.96089428873438
+      ],
+      "median_sigma0_db": -5.256467342376709,
+      "pixels_M": 450.744406,
+      "water_frac_threshold": 0.04996044254845394,
+      "water_frac_unet": 0.09431311944002252,
+      "agreement_iou": 0.3888309211222513,
+      "unet_only_frac": 0.053920857755470404,
+      "threshold_only_frac": 0.009568180863901836
+    },
+    "ICEYE_TUG9WS_20241001T040947Z_4271787_X2_SC": {
+      "spacing_m": 12,
+      "block": 2,
+      "boxcar": 1,
+      "looks_approx": 4,
+      "cf": 2.4708894147923418e-05,
+      "shape": [
+        9760,
+        18790
+      ],
+      "incidence_deg": [
+        23.40637947297076,
+        33.73835174275546
+      ],
+      "median_sigma0_db": 0.8121750354766846,
+      "pixels_M": 183.373003,
+      "water_frac_threshold": 0.0002298975275002722,
+      "water_frac_unet": 0.0,
+      "agreement_iou": 0.0,
+      "unet_only_frac": 0.0,
+      "threshold_only_frac": 0.0002298975275002722
+    }
+  },
+  "calibration_sensitivity": [
+    {
+      "scene": "TGZMP3",
+      "offset_db": -15.0,
+      "threshold": 0.6139614351913124,
+      "unet": 0.9987564046063468
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": -13.5,
+      "threshold": 0.48209550062396994,
+      "unet": 0.9918918343275774
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": -12.0,
+      "threshold": 0.37637707049996966,
+      "unet": 0.9361618911974829
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": -10.5,
+      "threshold": 0.301368325807582,
+      "unet": 0.705096335727523
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": -9.0,
+      "threshold": 0.24892920566191945,
+      "unet": 0.3748390007028603
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": -7.5,
+      "threshold": 0.2069083758629324,
+      "unet": 0.24263567624685115
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": -6.0,
+      "threshold": 0.16722214845939237,
+      "unet": 0.20245109939406514
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": -4.5,
+      "threshold": 0.1271511651872127,
+      "unet": 0.15165728477645748
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": -3.0,
+      "threshold": 0.08929123009873846,
+      "unet": 0.11073413772140814
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": -1.5,
+      "threshold": 0.057248939378221377,
+      "unet": 0.07525055490782019
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": 0.0,
+      "threshold": 0.03330824455214406,
+      "unet": 0.05096865548327976
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": 1.5,
+      "threshold": 0.01758708373171443,
+      "unet": 0.031309654511270504
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": 3.0,
+      "threshold": 0.008404865323260098,
+      "unet": 0.01613071230274639
+    },
+    {
+      "scene": "TGZMP3",
+      "offset_db": 4.5,
+      "threshold": 0.0036115764998193843,
+      "unet": 0.0056029609777440295
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": -15.0,
+      "threshold": 0.1950768257141325,
+      "unet": 0.030700189921024138
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": -13.5,
+      "threshold": 0.12045763739602401,
+      "unet": 0.015499725853314675
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": -12.0,
+      "threshold": 0.0712307691981628,
+      "unet": 0.0018365814469985548
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": -10.5,
+      "threshold": 0.040061022275716326,
+      "unet": 6.146311460730262e-06
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": -9.0,
+      "threshold": 0.021205198423068422,
+      "unet": 0.0
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": -7.5,
+      "threshold": 0.010408354575197683,
+      "unet": 0.0
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": -6.0,
+      "threshold": 0.004665050398694269,
+      "unet": 0.0
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": -4.5,
+      "threshold": 0.0019003759211254447,
+      "unet": 0.0
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": -3.0,
+      "threshold": 0.0007242050434936312,
+      "unet": 0.0
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": -1.5,
+      "threshold": 0.0002505151774683852,
+      "unet": 0.0
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": 0.0,
+      "threshold": 7.873636922969974e-05,
+      "unet": 0.0
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": 1.5,
+      "threshold": 2.437330406841311e-05,
+      "unet": 0.0
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": 3.0,
+      "threshold": 7.947816544047753e-06,
+      "unet": 0.0
+    },
+    {
+      "scene": "TUG9WS",
+      "offset_db": 4.5,
+      "threshold": 3.179126617619101e-06,
+      "unet": 0.0
+    }
+  ]
+}

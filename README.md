@@ -35,8 +35,8 @@ measured and monitored in later phases instead of being hidden.
 | Phase | Topic | What it adds | Status |
 |---|---|---|---|
 | 0 | [Project skeleton](docs/phases/00-skeleton.md) | uv, pytest, ruff, mypy, pre-commit, CI | ✅ Done |
-| 1 | Scientist notebooks | Threshold baseline, PyTorch U-Net, ICEYE inference, written as a researcher would | ⏳ Next |
-| 2 | Productize | `src/` package, typed configs, CLI, unit and golden tests | ⬜ |
+| 1 | [Scientist notebooks](docs/phases/01-notebooks.md) | Threshold baseline, PyTorch U-Net, ICEYE inference, written as a researcher would | ✅ Done |
+| 2 | Productize | `src/` package, typed configs, CLI, unit and golden tests | ⏳ Next |
 | 3 | Tracking and registry | MLflow runs, model versions, `champion`/`challenger` aliases | ⬜ |
 | 4 | Containers | Docker images for training and inference, docker-compose stack | ⬜ |
 | 5 | CI/CD | Image builds, model smoke tests, release workflow | ⬜ |
