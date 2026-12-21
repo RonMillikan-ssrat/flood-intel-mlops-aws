@@ -1,5 +1,6 @@
-# Phase 0 CI: lint, type-check and test on every push and pull request.
-# Later phases add image builds, model smoke tests and deployment jobs.
+# Lint, type-check and fast tests on every push and pull request.
+# Phase 2: the package needs torch (CPU wheels, ADR 0004) and rasterio; tests use synthetic data.
+# Golden tests against the real dataset (`make test-golden`) download ~677 MB and are not run here.
 name: ci
 
 on:
@@ -31,6 +32,9 @@ jobs:
 
       - name: Type-check
         run: uv run mypy
+
+      - name: CLI smoke
+        run: uv run floodintel --version
 
       - name: Test
         run: uv run pytest -m "not slow and not network" --cov-report=xml

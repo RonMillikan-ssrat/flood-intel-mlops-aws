@@ -1,4 +1,4 @@
-.PHONY: help install lint format typecheck test test-fast check clean
+.PHONY: help install lint format typecheck test test-fast test-golden check clean
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -23,6 +23,9 @@ test:  ## Full test suite with coverage
 
 test-fast:  ## Skip slow and network tests
 	uv run pytest -m "not slow and not network"
+
+test-golden:  ## Package reproduces the phase 1 notebook numbers (downloads ~677 MB)
+	uv run pytest -m "network or slow" tests/test_golden.py
 
 check: lint typecheck test-fast  ## What CI runs on every push
 

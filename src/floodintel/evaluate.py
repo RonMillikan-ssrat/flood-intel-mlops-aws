@@ -1,0 +1,84 @@
+"""Test-split evaluation: U-Net against the threshold baseline, as in notebook 02."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+from floodintel.inference import predict_chips
+from floodintel.metrics import bootstrap_iou_diff, chip_counts, iou
+from floodintel.model import ModelCard, UNet
+from floodintel.sen1floods11 import ChipStack, Split
+from floodintel.threshold import ThresholdModel
+
+
+@dataclass(frozen=True)
+class RegionScore:
+    region: str
+    chips: int
+    water_frac: float
+    iou_threshold: float
+    iou_unet: float
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    split: str
+    n_chips: int
+    threshold_db: float
+    cut_off: float
+    iou_threshold: float
+    iou_unet: float
+    diff: float
+    diff_ci95: tuple[float, float]
+    p_not_better: float
+    per_region: list[RegionScore]
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+
+def evaluate(
+    model: UNet,
+    card: ModelCard,
+    threshold: ThresholdModel,
+    data: ChipStack,
+    split: Split = "test",
+    n_resamples: int = 2000,
+) -> Evaluation:
+    idx = data.indices(split)
+    if len(idx) == 0:
+        raise ValueError(f"no chips in split {split!r}")
+    vv, lab, mask = data.vv[idx], data.label[idx], data.valid[idx]
+    pred_unet = predict_chips(model, card.scaling.apply(vv)) > card.cut_off
+    pred_thr = threshold.predict(vv)
+    boot = bootstrap_iou_diff(
+        chip_counts(pred_unet, lab, mask), chip_counts(pred_thr, lab, mask), n_resamples
+    )
+
+    regions = np.array([data.chips[i].region for i in idx])
+    per_region = []
+    for r in sorted(set(regions)):
+        s = regions == r
+        per_region.append(
+            RegionScore(
+                region=str(r),
+                chips=int(s.sum()),
+                water_frac=float((lab[s] == 1).sum() / max(int(mask[s].sum()), 1)),
+                iou_threshold=iou(pred_thr[s], lab[s], mask[s]),
+                iou_unet=iou(pred_unet[s], lab[s], mask[s]),
+            )
+        )
+    return Evaluation(
+        split=split,
+        n_chips=len(idx),
+        threshold_db=threshold.db,
+        cut_off=card.cut_off,
+        iou_threshold=iou(pred_thr, lab, mask),
+        iou_unet=iou(pred_unet, lab, mask),
+        diff=boot.diff,
+        diff_ci95=(boot.ci_low, boot.ci_high),
+        p_not_better=boot.p_not_better,
+        per_region=per_region,
+    )

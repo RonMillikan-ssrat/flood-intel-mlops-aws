@@ -6,7 +6,12 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "numpy>=2.0",
+    "rasterio>=1.5.2",
+    "torch>=2.16.0",
 ]
+
+[project.scripts]
+floodintel = "floodintel.cli:main"
 
 [dependency-groups]
 dev = [
@@ -17,9 +22,7 @@ dev = [
     "mypy>=1.13",
     "pre-commit>=4.0",
     "nbstripout>=0.8",
-]
-ml = [
-    "torch>=2.16.0",
+    "scipy>=1.18",  # reference implementation in tests (boxcar vs uniform_filter)
 ]
 notebooks = [
     "ipykernel>=7.4.0",
@@ -94,3 +97,18 @@ select = [
 python_version = "3.12"
 strict = true
 files = ["src"]
+
+[[tool.mypy.overrides]]
+# rasterio ships no type information; its use is confined to sen1floods11.py and iceye.py
+module = ["rasterio", "rasterio.*"]
+ignore_missing_imports = true
+
+# ---------------------------------------------------------------- uv
+# CPU-only PyTorch wheels (see ADR 0004): PyPI's Linux torch pulls ~3 GB of CUDA libraries.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
