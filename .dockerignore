@@ -1,0 +1,7 @@
+# Build context = repo root. Only what the image needs goes in: pyproject, lock, README, src/.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+**/__pycache__

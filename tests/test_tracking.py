@@ -197,6 +197,9 @@ def test_cli_register_promote_cycle(
     assert 0.0 <= float(ev["iou_threshold"]) <= 1.0  # type: ignore[arg-type]
     logged = tracking.client().get_run(str(ev["mlflow_run_id"]))
     assert logged.data.tags["model_uri"] == "models:/floodintel-unet-vv@champion"
+    # what the alias stood for when it ran: the alias moves on promotion, the version does not
+    assert logged.data.tags["model_resolved"] == "models:/floodintel-unet-vv/1"
+    assert ev["model_resolved"] == "models:/floodintel-unet-vv/1"
     assert logged.data.metrics["iou_unet"] == pytest.approx(ev["iou_unet"])
     listing = run("registry", "list")
     assert [v["aliases"] for v in listing] == [["champion"], ["challenger"]]  # type: ignore[index]
@@ -229,3 +232,28 @@ def test_rejected_promotion_keeps_champion(store: Path) -> None:
     assert tracking.alias_version(tracking.MODEL_NAME, "challenger") == "2"
     tags = {v.version: v.tags.get("promotion") for v in tracking.list_versions()}
     assert tags == {"1": "accepted", "2": "rejected"}
+
+
+def test_git_tags_outside_git_use_build_time_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the container image there is no .git; the commit baked in at build time is used."""
+    from floodintel.tracking import git_tags
+
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    monkeypatch.delenv("FLOODINTEL_GIT_COMMIT", raising=False)
+    monkeypatch.delenv("FLOODINTEL_GIT_DIRTY", raising=False)
+    assert git_tags(tmp_path) == {"git.commit": "unknown", "git.dirty": "unknown"}
+    monkeypatch.setenv("FLOODINTEL_GIT_COMMIT", "abc123")
+    monkeypatch.setenv("FLOODINTEL_GIT_DIRTY", "false")
+    assert git_tags(tmp_path) == {"git.commit": "abc123", "git.dirty": "false"}
+
+
+def test_pin_model_uri(store: Path) -> None:
+    from floodintel import tracking
+
+    assert tracking.pin_model_uri("data/models/x.pt") == "data/models/x.pt"
+    assert tracking.pin_model_uri("models:/m/3") == "models:/m/3"
+    assert tracking.pin_model_uri("runs:/abc/model") == "runs:/abc/model"
+    with pytest.raises(ValueError, match="no alias 'champion'"):
+        tracking.pin_model_uri("models:/floodintel-unet-vv@champion")

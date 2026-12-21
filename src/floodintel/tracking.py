@@ -60,7 +60,9 @@ def client() -> MlflowClient:
 
 def git_tags(repo: str | Path | None = None) -> dict[str, str]:
     """Commit and dirty flag of the checkout this package's code runs from (not the working
-    directory), or 'unknown' for an installed copy outside git."""
+    directory). An installed copy outside git (the container image) has none: there the
+    values baked in at build time, FLOODINTEL_GIT_COMMIT and FLOODINTEL_GIT_DIRTY, are used,
+    else 'unknown'."""
     repo = repo or Path(__file__).resolve().parent
 
     def git(*args: str) -> str:
@@ -73,7 +75,10 @@ def git_tags(repo: str | Path | None = None) -> dict[str, str]:
         commit = git("rev-parse", "HEAD")
         dirty = bool(git("status", "--porcelain", "--untracked-files=no"))
     except (OSError, subprocess.SubprocessError):
-        return {"git.commit": "unknown", "git.dirty": "unknown"}
+        return {
+            "git.commit": os.environ.get("FLOODINTEL_GIT_COMMIT") or "unknown",
+            "git.dirty": os.environ.get("FLOODINTEL_GIT_DIRTY") or "unknown",
+        }
     return {"git.commit": commit, "git.dirty": str(dirty).lower()}
 
 
@@ -156,12 +161,17 @@ def _torch_threads() -> int:
     return int(torch.get_num_threads())
 
 
-def log_evaluation(model_uri: str, evaluation: dict[str, Any]) -> str:
-    """Record a test-split evaluation as its own run; returns the run id."""
+def log_evaluation(
+    model_uri: str, evaluation: dict[str, Any], resolved_uri: str | None = None
+) -> str:
+    """Record a test-split evaluation as its own run; returns the run id. `resolved_uri`: the
+    pinned version `model_uri` stood for (see `pin_model_uri`)."""
     client()
     mlflow.set_experiment(EXPERIMENT_EVAL)
     with mlflow.start_run() as run:
-        mlflow.set_tags({**git_tags(), "model_uri": model_uri})
+        mlflow.set_tags(
+            {**git_tags(), "model_uri": model_uri, "model_resolved": resolved_uri or model_uri}
+        )
         mlflow.log_params(
             {"split": evaluation["split"], "threshold_db": evaluation["threshold_db"]}
         )
@@ -195,6 +205,19 @@ def register(run_id: str, name: str = MODEL_NAME, alias: str = CHALLENGER) -> st
     c.set_model_version_tag(name, v.version, "seed", run.data.params.get("seed", "?"))
     c.set_registered_model_alias(name, alias, v.version)
     return str(v.version)
+
+
+def pin_model_uri(model: str) -> str:
+    """`models:/name@alias` -> `models:/name/<version>` the alias points to now; anything else
+    unchanged. An alias moves when a model is promoted, so outputs record the pinned URI, and
+    the checkpoint is downloaded from it (the alias cannot move between lookup and download)."""
+    if not model.startswith("models:/") or "@" not in model:
+        return model
+    name, alias = model.removeprefix("models:/").rsplit("@", 1)
+    version = alias_version(name, alias)
+    if version is None:
+        raise ValueError(f"{model}: model {name!r} has no alias {alias!r}")
+    return f"models:/{name}/{version}"
 
 
 def resolve_checkpoint(model: str) -> Path:

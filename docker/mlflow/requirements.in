@@ -1,0 +1,4 @@
+# MLflow tracking server for the compose stack. Lock with:
+#   uv pip compile docker/mlflow/requirements.in --python-version 3.12 --python-platform x86_64-manylinux_2_28 --generate-hashes -o docker/mlflow/requirements.txt
+mlflow==3.18.2        # same version as the package's mlflow-skinny client
+psycopg[binary]>=3.2  # PostgreSQL driver; SQLAlchemy 2.1 maps postgresql:// to psycopg 3

@@ -54,6 +54,15 @@ def _load_model(model: str, notebook_checkpoint: bool = False) -> Any:
     return (load_notebook_checkpoint if notebook_checkpoint else load_checkpoint)(path)
 
 
+def _pinned(model: str) -> str:
+    """The registry version a `models:/name@alias` URI points to now; paths unchanged."""
+    if not model.startswith("models:/"):
+        return model
+    from floodintel.tracking import pin_model_uri
+
+    return pin_model_uri(model)
+
+
 def _threshold_from(args: argparse.Namespace, data_dir: str) -> Any:
     from floodintel import sen1floods11
     from floodintel.threshold import ThresholdModel, tune_threshold
@@ -140,14 +149,16 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     from floodintel import sen1floods11
     from floodintel.evaluate import evaluate
 
-    model, card = _load_model(args.model, args.notebook_checkpoint)
+    resolved = _pinned(args.model)
+    model, card = _load_model(resolved, args.notebook_checkpoint)
     threshold = _threshold_from(args, args.data_dir)
     data = sen1floods11.load(args.data_dir, (args.split,), args.max_chips)
     result = evaluate(model, card, threshold, data, split=args.split).to_dict()
+    result["model"], result["model_resolved"] = args.model, resolved
     if args.track:
         from floodintel.tracking import log_evaluation
 
-        result["mlflow_run_id"] = log_evaluation(args.model, result)
+        result["mlflow_run_id"] = log_evaluation(args.model, result, resolved)
     _emit(result, args.out)
     return 0
 
@@ -174,7 +185,8 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
         log.error("calibration gate failed: %s (use --force to map anyway)", report.reasons)
         _emit({"calibration": report.to_dict(), "mapped": False}, args.out_json)
         return EXIT_GATE_FAILED
-    model, card = _load_model(args.model, args.notebook_checkpoint)
+    resolved = _pinned(args.model)
+    model, card = _load_model(resolved, args.notebook_checkpoint)
     threshold = ThresholdModel(args.threshold_db)
 
     scene = calibrate(args.grd, cfg)
@@ -187,6 +199,8 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
         "calibration": report.to_dict(),
         "mapped": True,
         "output": args.out,
+        "model": args.model,
+        "model_resolved": resolved,
         "spacing_m": list(scene.spacing_m),
         "looks": scene.looks,
         "incidence_deg": [float(scene.incidence_deg[0]), float(scene.incidence_deg[-1])],
@@ -204,6 +218,7 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
         tags={
             "floodintel_version": __version__,
             "model": args.model,
+            "model_resolved": resolved,
             "unet_cut_off": str(card.cut_off),
             "threshold_db": str(threshold.db),
             "summary": json.dumps(summary, default=float),

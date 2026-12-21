@@ -1,0 +1,83 @@
+# Local stack (ADR 0006): MLflow tracking server with a PostgreSQL store and proxied artifacts,
+# plus the floodintel image for jobs. Only the MLflow UI is published, on 127.0.0.1:5000.
+#
+#   make stack-up                                   # postgres + mlflow, wait until healthy
+#   docker compose run --rm floodintel train --register
+#   docker compose run --rm floodintel registry promote
+#   make stack-down                                 # stop; volumes (runs, models) are kept
+#
+# Credentials here are for this local, unpublished database only.
+
+name: floodintel
+
+x-floodintel: &floodintel
+  image: floodintel:${FLOODINTEL_TAG:-dev}
+  build:
+    context: .
+    dockerfile: docker/floodintel.Dockerfile
+    args:
+      GIT_COMMIT: ${GIT_COMMIT:-unknown}
+      GIT_DIRTY: ${GIT_DIRTY:-unknown}
+  environment:
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+  # Relative paths (data/sen1floods11, data/models/...) resolve under /work: ./data is shared
+  # with the host, so downloads, checkpoints and maps survive the container.
+  volumes:
+    - ./data:/work/data
+  # Write files as the host user (make sets these from `id`); 1000 otherwise.
+  user: "${FLOODINTEL_UID:-1000}:${FLOODINTEL_GID:-1000}"
+  depends_on:
+    mlflow:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17.7-bookworm@sha256:86e0b703649d7a792bd9243ee28afc9d8f7c6b2b5638077c9d6882d4d472bbfd
+    environment:
+      POSTGRES_USER: mlflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mlflow}
+      POSTGRES_DB: mlflow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlflow -d mlflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  mlflow:
+    image: floodintel-mlflow:${FLOODINTEL_TAG:-dev}
+    build:
+      context: docker/mlflow
+    command:
+      - --backend-store-uri=postgresql://mlflow:${POSTGRES_PASSWORD:-mlflow}@postgres:5432/mlflow
+      # Artifacts go through the server (mlflow-artifacts:/), so jobs need no shared volume.
+      - --artifacts-destination=/mlartifacts
+      - --host=0.0.0.0
+      - --port=5000
+      - --workers=2  # default 4; one user plus jobs needs no more
+      # Host headers accepted (DNS-rebinding guard): the service name from jobs, and the
+      # published port from the host. /health is exempt, so a healthy server can still 403.
+      - --allowed-hosts=mlflow,mlflow:5000,localhost:${MLFLOW_PORT:-5000},127.0.0.1:${MLFLOW_PORT:-5000}
+    environment:
+      # MLflow's background job system (GenAI scorers, prompt optimization) is unused here and
+      # starts 8 worker processes of ~240 MB each.
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - mlartifacts:/mlartifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # A job runner, not a long-running service: `docker compose run --rm floodintel <command>`.
+  floodintel:
+    <<: *floodintel
+    profiles: [jobs]
+
+volumes:
+  pgdata:
+  mlartifacts:

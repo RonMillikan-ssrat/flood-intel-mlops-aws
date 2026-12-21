@@ -38,8 +38,8 @@ measured and monitored in later phases instead of being hidden.
 | 1 | [Scientist notebooks](docs/phases/01-notebooks.md) | Threshold baseline, PyTorch U-Net, ICEYE inference, written as a researcher would | ✅ Done |
 | 2 | [Productize](docs/phases/02-productize.md) | `src/` package, typed configs, CLI, unit and golden tests | ✅ Done |
 | 3 | [Tracking and registry](docs/phases/03-tracking-registry.md) | MLflow runs, model versions, `champion`/`challenger` aliases | ✅ Done |
-| 4 | Containers | Docker images for training and inference, docker-compose stack | ⏳ Next |
-| 5 | CI/CD | Image builds, model smoke tests, release workflow | ⬜ |
+| 4 | [Containers](docs/phases/04-containers.md) | One job image for training and inference, MLflow server + PostgreSQL in docker compose | ✅ Done |
+| 5 | CI/CD | Image builds, model smoke tests, release workflow | ⏳ Next |
 | 6 | Orchestration | Airflow DAGs: scheduling, retries, backfills, recovery | ⬜ |
 | 7 | Cloud | Terraform, object storage, scaled scene processing with Dask | ⬜ |
 | 8 | Kubeflow | Training pipeline on Kubernetes (kind locally) | ⬜ |
@@ -70,4 +70,17 @@ uv run floodintel evaluate --model models:/floodintel-unet-vv@champion
 uv run floodintel iceye check <GRD.tif>            # calibration gates; exit 3 if a scene fails
 uv run floodintel iceye map <GRD.tif> --model models:/floodintel-unet-vv@champion --out water.tif
 make mlflow-ui                                     # browse runs and the registry
+```
+
+The same commands in containers, against an MLflow server with a PostgreSQL store
+(see [phase 4](docs/phases/04-containers.md)):
+
+```bash
+make images stack-up                               # build images; MLflow UI on http://localhost:5000
+docker compose run --rm floodintel train --register
+docker compose run --rm floodintel registry promote
+docker compose run --rm floodintel iceye map data/iceye/<GRD.tif> \
+    --model models:/floodintel-unet-vv@champion --out data/iceye/out/water.tif
+make stack-smoke                                   # train -> promote -> evaluate on a throwaway stack
+make stack-down
 ```
