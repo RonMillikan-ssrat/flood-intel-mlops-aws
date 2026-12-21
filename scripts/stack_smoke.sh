@@ -10,6 +10,9 @@ cd "$(dirname "$0")/.."
 export MLFLOW_PORT="${MLFLOW_PORT:-5001}"
 dc() { docker compose -p floodintel-smoke "$@"; }
 run() { dc run --rm -T floodintel "$@"; }
+# has TEXT PATTERN: fixed-string match without a pipe. `cmd | grep -q` fails under pipefail
+# when grep exits at its first match while cmd is still writing (broken pipe; seen in CI).
+has() { grep -qF -- "$2" <<<"$1"; }
 cleanup() {
     local rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -24,23 +27,25 @@ dc up -d --wait --quiet-pull
 quick=(--max-chips 4)
 run data download "${quick[@]}" >/dev/null  # skips files already there
 run train "${quick[@]}" --epochs 1 --model /tmp/smoke.pt --register >/dev/null
-run model check --contract-only --model models:/floodintel-unet-vv@challenger \
-    | grep -q '"passed": true'
+checked=$(run model check --contract-only --model models:/floodintel-unet-vv@challenger)
+has "$checked" '"passed": true'
 rejected=$(run registry promote "${quick[@]}")
-echo "$rejected" | grep -q '"promoted": false'
-echo "$rejected" | grep -q '"reason": "model check failed: '
-run registry promote "${quick[@]}" --no-model-check | grep -q '"promoted": true'
+has "$rejected" '"promoted": false'
+has "$rejected" '"reason": "model check failed: '
+promoted=$(run registry promote "${quick[@]}" --no-model-check)
+has "$promoted" '"promoted": true'
 run evaluate "${quick[@]}" --model models:/floodintel-unet-vv@champion --threshold-db -16.75 \
     --track >/dev/null
 versions=$(run registry list)
-echo "$versions" | grep -q '"champion"'
+has "$versions" '"champion"'
 # Host side, through the published port: the training run carries the git commit baked into
 # the image (its OCI revision label, so a stale image is not mistaken for a bad one),
 # and its model/ artifact is held by the server (no shared volume with the job containers).
 api="http://127.0.0.1:${MLFLOW_PORT}/api/2.0/mlflow"
 run_id=$(echo "$versions" | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["run_id"])')
-image="$(dc --profile jobs config --images | grep -m1 'floodintel:')"
+images=$(dc --profile jobs config --images)
+image=$(grep -m1 -F 'floodintel:' <<<"$images")
 commit=$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
-curl -sf --noproxy '*' "$api/runs/get?run_id=$run_id" | grep -q "\"$commit\""
-curl -sf --noproxy '*' "$api/artifacts/list?run_id=$run_id&path=model" | grep -q checkpoint.pt
+has "$(curl -sf --noproxy '*' "$api/runs/get?run_id=$run_id")" "\"$commit\""
+has "$(curl -sf --noproxy '*' "$api/artifacts/list?run_id=$run_id&path=model")" checkpoint.pt
 echo "stack smoke: ok"
