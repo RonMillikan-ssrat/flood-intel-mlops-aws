@@ -80,10 +80,22 @@ of pad 32 (not timed here).
 
 ## Caveats
 
-- The CI `images` job and the release workflow have not run yet: they run on GitHub after the
-  push (CI) and after the first tag (release). Locally verified: actionlint on both workflows;
-  the release workflow's shell steps run with a stub `gh` (image names lower-cased, notes,
-  tag/version mismatch rejected); `make stack-smoke` as root and as UID 1001, the runner's UID.
+- The release workflow has not run: it needs a version bump and a tag. Locally verified:
+  actionlint; its shell steps run with a stub `gh` (image names lower-cased, notes rendered,
+  a tag/version mismatch rejected).
+- The CI `images` job failed twice on GitHub before passing; both causes were in
+  `scripts/stack_smoke.sh` and neither showed locally:
+
+  | Commit | CI failure | Cause | Fix |
+  |---|---|---|---|
+  | `46feeba` | `S1Hand/Ghana_103272_S1Hand.tif: No such file or directory` | loading fetches only the split CSVs, not chips; locally the full dataset was present | `floodintel data download --max-chips 4` first (`75c4c08`) |
+  | `75c4c08` | `write /dev/stdout: broken pipe` | `cmd \| grep -q` under `pipefail`: grep exits at its first match while cmd is still writing | output captured, matched with a here-string (`e4db163`) |
+
+  First green run (`e4db163`): `check` 1 min 18 s; `images` 4 min 35 s, of which floodintel
+  image 137 s, MLflow image 27 s (layer cache from the two earlier runs) and stack smoke test
+  86 s.
+- In CI the jobs run as UID 1001, which has no entry in the image's `/etc/passwd`, so MLflow
+  logs `getpwuid(): uid not found: 1001` while resolving its user tag. It is a warning only.
 - Released images are rebuilt from the tested build's layer cache, not copied (ADR 0007).
 - The behaviour checks use synthetic speckle, not real scenes: they catch a model that has no
   idea, not one that is slightly worse. Accuracy remains `evaluate` and the promotion
