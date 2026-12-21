@@ -37,8 +37,8 @@ measured and monitored in later phases instead of being hidden.
 | 0 | [Project skeleton](docs/phases/00-skeleton.md) | uv, pytest, ruff, mypy, pre-commit, CI | ✅ Done |
 | 1 | [Scientist notebooks](docs/phases/01-notebooks.md) | Threshold baseline, PyTorch U-Net, ICEYE inference, written as a researcher would | ✅ Done |
 | 2 | [Productize](docs/phases/02-productize.md) | `src/` package, typed configs, CLI, unit and golden tests | ✅ Done |
-| 3 | Tracking and registry | MLflow runs, model versions, `champion`/`challenger` aliases | ⏳ Next |
-| 4 | Containers | Docker images for training and inference, docker-compose stack | ⬜ |
+| 3 | [Tracking and registry](docs/phases/03-tracking-registry.md) | MLflow runs, model versions, `champion`/`challenger` aliases | ✅ Done |
+| 4 | Containers | Docker images for training and inference, docker-compose stack | ⏳ Next |
 | 5 | CI/CD | Image builds, model smoke tests, release workflow | ⬜ |
 | 6 | Orchestration | Airflow DAGs: scheduling, retries, backfills, recovery | ⬜ |
 | 7 | Cloud | Terraform, object storage, scaled scene processing with Dask | ⬜ |
@@ -64,8 +64,10 @@ The `floodintel` command (see [phase 2](docs/phases/02-productize.md)):
 ```bash
 uv run floodintel data download                    # Sen1Floods11 chips into data/
 uv run floodintel baseline                         # tuned VV threshold, test IoU
-uv run floodintel train                            # VV U-Net, ~47 min on 4 CPU cores
-uv run floodintel evaluate --model data/models/unet_vv_pkg.pt
+uv run floodintel train --register                 # VV U-Net (~47 min on 4 CPUs), tracked in MLflow
+uv run floodintel registry promote                 # challenger -> champion only if clearly better
+uv run floodintel evaluate --model models:/floodintel-unet-vv@champion
 uv run floodintel iceye check <GRD.tif>            # calibration gates; exit 3 if a scene fails
-uv run floodintel iceye map <GRD.tif> --model data/models/unet_vv_pkg.pt --out water.tif
+uv run floodintel iceye map <GRD.tif> --model models:/floodintel-unet-vv@champion --out water.tif
+make mlflow-ui                                     # browse runs and the registry
 ```

@@ -1,4 +1,4 @@
-.PHONY: help install lint format typecheck test test-fast test-golden check clean
+.PHONY: help install lint format typecheck test test-fast test-golden mlflow-ui check clean
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -26,6 +26,9 @@ test-fast:  ## Skip slow and network tests
 
 test-golden:  ## Package reproduces the phase 1 notebook numbers (downloads ~677 MB)
 	uv run pytest -m "network or slow" tests/test_golden.py
+
+mlflow-ui:  ## MLflow UI on http://localhost:5000 for ./mlruns.db (full mlflow via uvx, not a project dependency)
+	MLFLOW_DISABLE_TELEMETRY=true uvx --from 'mlflow==3.18.2' mlflow ui --backend-store-uri sqlite:///mlruns.db --port 5000
 
 check: lint typecheck test-fast  ## What CI runs on every push
 

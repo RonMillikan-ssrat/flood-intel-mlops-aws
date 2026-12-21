@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from floodintel.inference import predict_chips
-from floodintel.metrics import bootstrap_iou_diff, chip_counts, iou
+from floodintel.metrics import BootstrapResult, bootstrap_iou_diff, chip_counts, iou
 from floodintel.model import ModelCard, UNet
 from floodintel.sen1floods11 import ChipStack, Split
 from floodintel.threshold import ThresholdModel
@@ -82,3 +82,28 @@ def evaluate(
         p_not_better=boot.p_not_better,
         per_region=per_region,
     )
+
+
+def compare_models(
+    challenger: tuple[UNet, ModelCard],
+    champion: tuple[UNet, ModelCard],
+    data: ChipStack,
+    split: Split = "test",
+    n_resamples: int = 2000,
+) -> tuple[float, float, BootstrapResult]:
+    """IoU of two U-Nets on the same chips, and a paired bootstrap of the difference.
+
+    Each model uses its own input scaling and cut-off from its card.
+    """
+    idx = data.indices(split)
+    if len(idx) == 0:
+        raise ValueError(f"no chips in split {split!r}")
+    vv, lab, mask = data.vv[idx], data.label[idx], data.valid[idx]
+
+    def masks(m: tuple[UNet, ModelCard]) -> np.ndarray:
+        model, card = m
+        return predict_chips(model, card.scaling.apply(vv)) > card.cut_off
+
+    a, b = masks(challenger), masks(champion)
+    boot = bootstrap_iou_diff(chip_counts(a, lab, mask), chip_counts(b, lab, mask), n_resamples)
+    return iou(a, lab, mask), iou(b, lab, mask), boot

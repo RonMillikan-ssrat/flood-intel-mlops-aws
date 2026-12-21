@@ -22,6 +22,7 @@ htmlcov/
 data/*
 !data/README.md
 mlruns/
+mlruns.db
 mlartifacts/
 *.tif
 *.tiff

@@ -6,6 +6,11 @@
     floodintel evaluate --model F       U-Net vs threshold on the test split
     floodintel iceye check GRD...       calibration gates, no full read
     floodintel iceye map GRD --model F  calibrate, run both methods, write a GeoTIFF
+    floodintel registry list            model versions and aliases
+    floodintel registry promote         challenger -> champion if clearly better
+
+--model accepts a checkpoint path or an MLflow URI such as models:/floodintel-unet-vv@champion.
+Tracking uses MLFLOW_TRACKING_URI (default sqlite:///mlruns.db in the working directory).
 
 Every command prints a JSON result on stdout (logs go to stderr), so results can be piped or
 saved and compared between runs.
@@ -36,6 +41,17 @@ def _emit(obj: Any, out: str | None) -> None:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
         Path(out).write_text(text + "\n")
     print(text)
+
+
+def _load_model(model: str, notebook_checkpoint: bool = False) -> Any:
+    from floodintel.model import load_checkpoint, load_notebook_checkpoint
+
+    path: str | Path = model
+    if model.startswith(("models:/", "runs:/")):
+        from floodintel.tracking import resolve_checkpoint
+
+        path = resolve_checkpoint(model)
+    return (load_notebook_checkpoint if notebook_checkpoint else load_checkpoint)(path)
 
 
 def _threshold_from(args: argparse.Namespace, data_dir: str) -> Any:
@@ -90,10 +106,24 @@ def cmd_train(args: argparse.Namespace) -> int:
         seed=args.seed,
     )
     data = sen1floods11.load(cfg.data_dir, ("train", "valid"), cfg.max_chips)
-    res = train(cfg, data)
+    run_id, version = None, None
+    if args.track or args.register:
+        from floodintel import tracking
+
+        fp = sen1floods11.fingerprint(cfg.data_dir, data.chips)
+        with tracking.TrainRun(cfg, fp, experiment=args.experiment) as run:
+            res = train(cfg, data, on_epoch=run.log_epoch)
+            run.finish(res)
+        run_id = run.run_id
+        if args.register:
+            version = tracking.register(run_id)
+    else:
+        res = train(cfg, data)
     _emit(
         {
             "model_path": cfg.model_path,
+            "mlflow_run_id": run_id,
+            "model_version": version,
             "best_epoch": res.card.best_epoch,
             "cut_off": res.card.cut_off,
             "valid_iou": res.valid_iou,
@@ -109,14 +139,16 @@ def cmd_train(args: argparse.Namespace) -> int:
 def cmd_evaluate(args: argparse.Namespace) -> int:
     from floodintel import sen1floods11
     from floodintel.evaluate import evaluate
-    from floodintel.model import load_checkpoint, load_notebook_checkpoint
 
-    loader = load_notebook_checkpoint if args.notebook_checkpoint else load_checkpoint
-    model, card = loader(args.model)
+    model, card = _load_model(args.model, args.notebook_checkpoint)
     threshold = _threshold_from(args, args.data_dir)
     data = sen1floods11.load(args.data_dir, (args.split,), args.max_chips)
-    ev = evaluate(model, card, threshold, data, split=args.split)
-    _emit(ev.to_dict(), args.out)
+    result = evaluate(model, card, threshold, data, split=args.split).to_dict()
+    if args.track:
+        from floodintel.tracking import log_evaluation
+
+        result["mlflow_run_id"] = log_evaluation(args.model, result)
+    _emit(result, args.out)
     return 0
 
 
@@ -134,7 +166,6 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
     from floodintel.config import IceyeConfig, load_config
     from floodintel.iceye import calibrate, check_calibration, write_water_map
     from floodintel.inference import water_probability
-    from floodintel.model import load_checkpoint, load_notebook_checkpoint
     from floodintel.threshold import ThresholdModel
 
     cfg = load_config(IceyeConfig, args.config)
@@ -143,8 +174,7 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
         log.error("calibration gate failed: %s (use --force to map anyway)", report.reasons)
         _emit({"calibration": report.to_dict(), "mapped": False}, args.out_json)
         return EXIT_GATE_FAILED
-    loader = load_notebook_checkpoint if args.notebook_checkpoint else load_checkpoint
-    model, card = loader(args.model)
+    model, card = _load_model(args.model, args.notebook_checkpoint)
     threshold = ThresholdModel(args.threshold_db)
 
     scene = calibrate(args.grd, cfg)
@@ -173,12 +203,50 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
         thr,
         tags={
             "floodintel_version": __version__,
+            "model": args.model,
             "unet_cut_off": str(card.cut_off),
             "threshold_db": str(threshold.db),
             "summary": json.dumps(summary, default=float),
         },
     )
     _emit(summary, args.out_json)
+    return 0
+
+
+def cmd_registry_list(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from floodintel.tracking import list_versions
+
+    _emit([asdict(v) for v in list_versions(args.name)], None)
+    return 0
+
+
+def cmd_registry_promote(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from floodintel import sen1floods11, tracking
+    from floodintel.evaluate import compare_models
+    from floodintel.promotion import decide
+
+    challenger = tracking.alias_version(args.name, tracking.CHALLENGER)
+    if challenger is None:
+        raise ValueError(
+            f"{args.name} has no '{tracking.CHALLENGER}' alias; register a model first"
+        )
+    champion = tracking.alias_version(args.name, tracking.CHAMPION)
+    comparison = None
+    if champion is not None and champion != challenger:
+        data = sen1floods11.load(args.data_dir, (args.split,), args.max_chips)
+        comparison = compare_models(
+            _load_model(f"models:/{args.name}/{challenger}"),
+            _load_model(f"models:/{args.name}/{champion}"),
+            data,
+            split=args.split,
+        )
+    decision = decide(challenger, champion, comparison, args.split, args.min_gain, args.dry_run)
+    run_id = tracking.apply_promotion(decision, args.name)
+    _emit({**asdict(decision), "mlflow_run_id": run_id}, args.out)
     return 0
 
 
@@ -212,6 +280,9 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--epochs", type=int)
     t.add_argument("--max-chips", type=int)
     t.add_argument("--seed", type=int)
+    t.add_argument("--track", action="store_true", help="log the run to MLflow")
+    t.add_argument("--register", action="store_true", help="track, then register as challenger")
+    t.add_argument("--experiment", default="unet-vv-train", help="MLflow experiment name")
     out(t)
     t.set_defaults(func=cmd_train)
 
@@ -222,6 +293,7 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--threshold-db", type=float, help="skip tuning and use this threshold")
     e.add_argument("--split", default="test", choices=["train", "valid", "test"])
     e.add_argument("--max-chips", type=int)
+    e.add_argument("--track", action="store_true", help="log the evaluation to MLflow")
     out(e)
     e.set_defaults(func=cmd_evaluate)
 
@@ -244,6 +316,26 @@ def build_parser() -> argparse.ArgumentParser:
     im.add_argument("--config", help="TOML file with IceyeConfig fields")
     im.add_argument("--force", action="store_true", help="map even if a calibration gate fails")
     im.set_defaults(func=cmd_iceye_map)
+
+    r = sub.add_parser("registry", help="MLflow model registry").add_subparsers(
+        dest="registry_cmd", required=True
+    )
+    rl = r.add_parser("list", help="versions, aliases and tags")
+    rl.add_argument("--name", default="floodintel-unet-vv")
+    rl.set_defaults(func=cmd_registry_list)
+
+    rp = r.add_parser(
+        "promote",
+        help="make the challenger champion if its IoU gain's 95%% interval is above --min-gain",
+    )
+    rp.add_argument("--name", default="floodintel-unet-vv")
+    data_dir(rp)
+    rp.add_argument("--split", default="test", choices=["valid", "test"])
+    rp.add_argument("--min-gain", type=float, default=0.0)
+    rp.add_argument("--max-chips", type=int)
+    rp.add_argument("--dry-run", action="store_true", help="decide and log, move no aliases")
+    out(rp)
+    rp.set_defaults(func=cmd_registry_promote)
     return p
 
 

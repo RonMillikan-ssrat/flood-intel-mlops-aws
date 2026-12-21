@@ -7,6 +7,7 @@ ICEYE is VV only). `LabelHand`: 1 = water, 0 = not water, -1 = no label.
 from __future__ import annotations
 
 import csv
+import hashlib
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -108,3 +109,15 @@ def load(
         with rasterio.open(d / "LabelHand" / c.label) as src:
             lab.append(src.read(1).astype(np.int8))
     return ChipStack(chips, np.stack(vv), np.stack(lab))
+
+
+def fingerprint(data_dir: str | Path, chips: list[Chip]) -> str:
+    """sha256 over the chip list and every chip file's bytes, in order: changes if any file,
+    label or split assignment changes. Reading ~677 MB takes a few seconds."""
+    d = Path(data_dir)
+    h = hashlib.sha256()
+    for c in chips:
+        h.update(f"{c.split},{c.s1},{c.label}\n".encode())
+        for folder, name in (("S1Hand", c.s1), ("LabelHand", c.label)):
+            h.update((d / folder / name).read_bytes())
+    return f"sha256:{h.hexdigest()}"

@@ -5,8 +5,11 @@ description = "Flood mapping from SAR and flood prediction from hydrologic forec
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.16",      # schema migrations for MLflow's SQLite store
+    "mlflow-skinny>=3.18.2",  # tracking client and registry (ADR 0005); no server or UI
     "numpy>=2.0",
     "rasterio>=1.5.2",
+    "sqlalchemy>=2.0",    # MLflow's SQL tracking/registry backend
     "torch>=2.16.0",
 ]
 
@@ -58,7 +61,12 @@ markers = [
     "network: tests that download public data",
 ]
 xfail_strict = true
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # MLflow 3.18's SQL store uses SQLAlchemy's `noload`, deprecated in SQLAlchemy 2.1.
+    # Third-party internals; remove when MLflow drops it.
+    "ignore:The ``noload`` loader strategy is deprecated:sqlalchemy.exc.SADeprecationWarning",
+]
 
 # ---------------------------------------------------------------- coverage
 [tool.coverage.run]
