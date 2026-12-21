@@ -1,5 +1,7 @@
-# Lint, type-check and fast tests on every push and pull request.
-# Phase 2: the package needs torch (CPU wheels, ADR 0004) and rasterio; tests use synthetic data.
+# Every push and pull request, and called by release.yml before anything is published.
+#   check:  lint, type-check, CLI smoke, fast tests (synthetic data; ADR 0004: CPU torch)
+#   images: build both images (layer cache in GitHub Actions), then the compose stack smoke
+#           test: train -> register -> model check -> promotion gate -> evaluate, ~1 min
 # Golden tests against the real dataset (`make test-golden`) download ~677 MB and are not run here.
 name: ci
 
@@ -7,10 +9,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -38,3 +44,38 @@ jobs:
 
       - name: Test
         run: uv run pytest -m "not slow and not network" --cov-report=xml
+
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build floodintel image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/floodintel.Dockerfile
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            GIT_DIRTY=false
+          tags: floodintel:dev
+          load: true
+          cache-from: type=gha,scope=floodintel
+          cache-to: type=gha,scope=floodintel,mode=max
+
+      - name: Build MLflow server image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/mlflow
+          tags: floodintel-mlflow:dev
+          load: true
+          cache-from: type=gha,scope=mlflow
+          cache-to: type=gha,scope=mlflow,mode=max
+
+      - name: Image sizes
+        run: docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep floodintel
+
+      - name: Stack smoke test  # make sets GIT_COMMIT and the job user's UID
+        run: make stack-smoke

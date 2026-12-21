@@ -7,7 +7,9 @@
     floodintel iceye check GRD...       calibration gates, no full read
     floodintel iceye map GRD --model F  calibrate, run both methods, write a GeoTIFF
     floodintel registry list            model versions and aliases
-    floodintel registry promote         challenger -> champion if clearly better
+    floodintel model check --model F    smoke test: contract and behaviour, no dataset
+    floodintel registry promote         challenger -> champion if it passes the model check
+                                        and is clearly better
 
 --model accepts a checkpoint path or an MLflow URI such as models:/floodintel-unet-vv@champion.
 Tracking uses MLFLOW_TRACKING_URI (default sqlite:///mlruns.db in the working directory).
@@ -228,6 +230,18 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_model_check(args: argparse.Namespace) -> int:
+    from floodintel.config import IceyeConfig, load_config
+    from floodintel.modelcheck import check_model
+
+    cfg = load_config(IceyeConfig, args.config)
+    resolved = _pinned(args.model)
+    model, card = _load_model(resolved, args.notebook_checkpoint)
+    report = check_model(model, card, tile=cfg.tile, pad=cfg.pad, behaviour=not args.contract_only)
+    _emit({"model": args.model, "model_resolved": resolved, **report.to_dict()}, args.out)
+    return 0 if report.passed else EXIT_GATE_FAILED
+
+
 def cmd_registry_list(args: argparse.Namespace) -> int:
     from dataclasses import asdict
 
@@ -250,8 +264,18 @@ def cmd_registry_promote(args: argparse.Namespace) -> int:
             f"{args.name} has no '{tracking.CHALLENGER}' alias; register a model first"
         )
     champion = tracking.alias_version(args.name, tracking.CHAMPION)
+    model_check = "skipped"
+    failed: tuple[str, ...] = ()
+    if not args.no_model_check:
+        from floodintel.config import IceyeConfig
+        from floodintel.modelcheck import check_model
+
+        cfg = IceyeConfig()
+        model, card = _load_model(f"models:/{args.name}/{challenger}")
+        report = check_model(model, card, tile=cfg.tile, pad=cfg.pad)
+        model_check, failed = ("passed" if report.passed else "failed"), tuple(report.failed)
     comparison = None
-    if champion is not None and champion != challenger:
+    if model_check != "failed" and champion is not None and champion != challenger:
         data = sen1floods11.load(args.data_dir, (args.split,), args.max_chips)
         comparison = compare_models(
             _load_model(f"models:/{args.name}/{challenger}"),
@@ -259,7 +283,16 @@ def cmd_registry_promote(args: argparse.Namespace) -> int:
             data,
             split=args.split,
         )
-    decision = decide(challenger, champion, comparison, args.split, args.min_gain, args.dry_run)
+    decision = decide(
+        challenger,
+        champion,
+        comparison,
+        args.split,
+        args.min_gain,
+        args.dry_run,
+        model_check=model_check,
+        failed_checks=failed,
+    )
     run_id = tracking.apply_promotion(decision, args.name)
     _emit({**asdict(decision), "mlflow_run_id": run_id}, args.out)
     return 0
@@ -332,6 +365,19 @@ def build_parser() -> argparse.ArgumentParser:
     im.add_argument("--force", action="store_true", help="map even if a calibration gate fails")
     im.set_defaults(func=cmd_iceye_map)
 
+    mc = sub.add_parser("model", help="model checks").add_subparsers(
+        dest="model_cmd", required=True
+    )
+    mk = mc.add_parser(
+        "check", help="smoke test: contract and behaviour, no dataset (exit 3 if any fails)"
+    )
+    mk.add_argument("--model", required=True)
+    mk.add_argument("--notebook-checkpoint", action="store_true")
+    mk.add_argument("--contract-only", action="store_true", help="skip the behaviour checks")
+    mk.add_argument("--config", help="TOML file with IceyeConfig fields (tile, pad)")
+    out(mk)
+    mk.set_defaults(func=cmd_model_check)
+
     r = sub.add_parser("registry", help="MLflow model registry").add_subparsers(
         dest="registry_cmd", required=True
     )
@@ -349,6 +395,11 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--min-gain", type=float, default=0.0)
     rp.add_argument("--max-chips", type=int)
     rp.add_argument("--dry-run", action="store_true", help="decide and log, move no aliases")
+    rp.add_argument(
+        "--no-model-check",
+        action="store_true",
+        help="skip the challenger's model smoke test (recorded in the decision)",
+    )
     out(rp)
     rp.set_defaults(func=cmd_registry_promote)
     return p

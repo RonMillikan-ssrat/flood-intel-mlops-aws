@@ -272,7 +272,13 @@ def apply_promotion(decision: PromotionDecision, name: str = MODEL_NAME) -> str:
         )
     mlflow.set_experiment(EXPERIMENT_PROMOTE)
     with mlflow.start_run() as run:
-        mlflow.set_tags({**git_tags(), "dry_run": str(decision.dry_run).lower()})
+        mlflow.set_tags(
+            {
+                **git_tags(),
+                "dry_run": str(decision.dry_run).lower(),
+                "model_check": decision.model_check,
+            }
+        )
         mlflow.log_params(
             {
                 "challenger": decision.challenger,

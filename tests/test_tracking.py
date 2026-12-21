@@ -68,6 +68,26 @@ def test_same_version_is_not_compared() -> None:
     assert "already champion" in d.reason
 
 
+@pytest.mark.parametrize("champion", [None, "1"])
+def test_failed_model_check_blocks_promotion(champion: str | None) -> None:
+    """Even with no champion, or a clear gain, a model that fails the smoke test stays out."""
+    d = decide(
+        "2",
+        champion,
+        (0.9, 0.5, boot(0.4, 0.3, 0.5)),
+        model_check="failed",
+        failed_checks=("bright_is_land",),
+    )
+    assert not d.promoted
+    assert d.reason == "model check failed: bright_is_land"
+    assert d.model_check == "failed"
+
+
+def test_model_check_value_is_validated() -> None:
+    with pytest.raises(ValueError, match="model_check"):
+        decide("1", None, None, model_check="ok")
+
+
 def test_missing_comparison_is_an_error() -> None:
     with pytest.raises(ValueError, match="comparison is needed"):
         decide("2", "1", None)
@@ -171,19 +191,29 @@ def test_cli_register_promote_cycle(
 
     t1 = run("train", "--config", str(cfg), "--model", "a.pt", "--register")
     assert t1["model_version"] == "1"
-    p1 = run("registry", "promote")
+    # a 2-epoch model on synthetic chips fails the behaviour checks: the gate stops it
+    p0 = run("registry", "promote")
+    assert p0["promoted"] is False
+    assert p0["model_check"] == "failed"
+    assert str(p0["reason"]).startswith("model check failed:")
+    from floodintel import tracking
+
+    assert tracking.alias_version(tracking.MODEL_NAME, "champion") is None
+    # the rest of the cycle tests the comparison, so the check is skipped (and recorded)
+    p1 = run("registry", "promote", "--no-model-check")
     assert p1["promoted"] is True
     assert p1["champion"] is None
+    assert p1["model_check"] == "skipped"
+    decision_run = tracking.client().get_run(str(p1["mlflow_run_id"]))
+    assert decision_run.data.tags["model_check"] == "skipped"
 
     run("train", "--config", str(cfg), "--model", "b.pt", "--seed", "1", "--register")
-    p2 = run("registry", "promote", "--dry-run")
+    p2 = run("registry", "promote", "--dry-run", "--no-model-check")
     assert p2["champion"] == "1"
     assert p2["challenger"] == "2"
     assert p2["dry_run"] is True
     assert p2["diff_ci95"] is not None
     # dry run: aliases unchanged whatever the decision
-    from floodintel import tracking
-
     assert tracking.alias_version(tracking.MODEL_NAME, "champion") == "1"
 
     ev = run(

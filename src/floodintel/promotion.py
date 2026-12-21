@@ -9,6 +9,10 @@ Differences that size are chip-to-chip noise on 90 test chips; a point-estimate 
 still act on them, and the champion would change with no real improvement. Requiring the
 interval to clear `min_gain` means the gain is larger than that noise.
 
+Before any comparison, the challenger must pass the model smoke test (`floodintel.modelcheck`):
+a model with a broken contract or no sense of dark-is-water is not promoted, however it scores.
+`model_check` is "passed", "failed" or "skipped" (skipping is allowed and recorded).
+
 Caveat, recorded rather than hidden: every promotion decision looks at the test split, so after
 many decisions the test IoU of the current champion is optimistically biased. The number to
 quote for a champion is the one from the evaluation that promoted it, not a fresh claim of
@@ -35,6 +39,7 @@ class PromotionDecision:
     diff_ci95: tuple[float, float] | None = None
     min_gain: float = 0.0
     dry_run: bool = False
+    model_check: str = "skipped"  # passed | failed | skipped
 
 
 def decide(
@@ -44,16 +49,31 @@ def decide(
     split: str = "test",
     min_gain: float = 0.0,
     dry_run: bool = False,
+    model_check: str = "skipped",
+    failed_checks: tuple[str, ...] = (),
 ) -> PromotionDecision:
     """`comparison` = (IoU challenger, IoU champion, bootstrap of the difference)."""
+    if model_check not in ("passed", "failed", "skipped"):
+        raise ValueError(f"model_check must be passed, failed or skipped, not {model_check!r}")
+
+    def no_comparison(promoted: bool, reason: str) -> PromotionDecision:
+        return PromotionDecision(
+            challenger,
+            champion,
+            promoted,
+            reason,
+            split,
+            min_gain=min_gain,
+            dry_run=dry_run,
+            model_check=model_check,
+        )
+
+    if model_check == "failed":
+        return no_comparison(False, "model check failed: " + ", ".join(failed_checks or ("?",)))
     if champion is None:
-        return PromotionDecision(
-            challenger, None, True, "no champion yet", split, min_gain=min_gain, dry_run=dry_run
-        )
+        return no_comparison(True, "no champion yet")
     if champion == challenger:
-        return PromotionDecision(
-            challenger, champion, False, "challenger is already champion", split, dry_run=dry_run
-        )
+        return no_comparison(False, "challenger is already champion")
     if comparison is None:
         raise ValueError("a comparison is needed when there is a champion")
     iou_c, iou_p, boot = comparison
@@ -75,4 +95,5 @@ def decide(
         diff_ci95=(boot.ci_low, boot.ci_high),
         min_gain=min_gain,
         dry_run=dry_run,
+        model_check=model_check,
     )

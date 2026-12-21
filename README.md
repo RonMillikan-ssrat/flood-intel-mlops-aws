@@ -39,8 +39,8 @@ measured and monitored in later phases instead of being hidden.
 | 2 | [Productize](docs/phases/02-productize.md) | `src/` package, typed configs, CLI, unit and golden tests | ✅ Done |
 | 3 | [Tracking and registry](docs/phases/03-tracking-registry.md) | MLflow runs, model versions, `champion`/`challenger` aliases | ✅ Done |
 | 4 | [Containers](docs/phases/04-containers.md) | One job image for training and inference, MLflow server + PostgreSQL in docker compose | ✅ Done |
-| 5 | CI/CD | Image builds, model smoke tests, release workflow | ⏳ Next |
-| 6 | Orchestration | Airflow DAGs: scheduling, retries, backfills, recovery | ⬜ |
+| 5 | [CI/CD](docs/phases/05-ci-cd.md) | Image builds and stack smoke test in CI, model smoke test as a promotion gate, tagged releases to GHCR | ✅ Done |
+| 6 | Orchestration | Airflow DAGs: scheduling, retries, backfills, recovery | ⏳ Next |
 | 7 | Cloud | Terraform, object storage, scaled scene processing with Dask | ⬜ |
 | 8 | Kubeflow | Training pipeline on Kubernetes (kind locally) | ⬜ |
 | 9 | Monitoring | Input and prediction drift, alerts, a rollback drill | ⬜ |
@@ -65,7 +65,8 @@ The `floodintel` command (see [phase 2](docs/phases/02-productize.md)):
 uv run floodintel data download                    # Sen1Floods11 chips into data/
 uv run floodintel baseline                         # tuned VV threshold, test IoU
 uv run floodintel train --register                 # VV U-Net (~47 min on 4 CPUs), tracked in MLflow
-uv run floodintel registry promote                 # challenger -> champion only if clearly better
+uv run floodintel model check --model models:/floodintel-unet-vv@challenger  # smoke test, no data
+uv run floodintel registry promote                 # model check, then champion only if clearly better
 uv run floodintel evaluate --model models:/floodintel-unet-vv@champion
 uv run floodintel iceye check <GRD.tif>            # calibration gates; exit 3 if a scene fails
 uv run floodintel iceye map <GRD.tif> --model models:/floodintel-unet-vv@champion --out water.tif
@@ -81,6 +82,10 @@ docker compose run --rm floodintel train --register
 docker compose run --rm floodintel registry promote
 docker compose run --rm floodintel iceye map data/iceye/<GRD.tif> \
     --model models:/floodintel-unet-vv@champion --out data/iceye/out/water.tif
-make stack-smoke                                   # train -> promote -> evaluate on a throwaway stack
+make stack-smoke                                   # train -> gate -> promote -> evaluate, throwaway stack
 make stack-down
 ```
+
+Releases (see [phase 5](docs/phases/05-ci-cd.md)): bump `version` in `pyproject.toml`, then
+push a tag `v<version>`. CI reruns in full, both images go to GHCR, and a GitHub release lists
+their digests.

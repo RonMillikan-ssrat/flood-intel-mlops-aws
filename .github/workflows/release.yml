@@ -1,0 +1,119 @@
+# Release: push a tag vX.Y.Z whose version matches pyproject.toml.
+#   1. ci.yml in full (checks, image builds, stack smoke test) on the tagged commit
+#   2. both images built again from the same layer cache and pushed to GHCR as
+#      ghcr.io/<owner>/flood-intel-mlops/{floodintel,floodintel-mlflow}:{X.Y.Z,sha-<short>},
+#      with an SBOM and build provenance attached
+#   3. a GitHub release with generated notes and the image digests
+# Models are not part of a release: they live in the registry (ADR 0005, 0006).
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the package version
+        id: v
+        run: |
+          pkg=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$pkg" != "$tag" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match pyproject.toml version $pkg"
+            exit 1
+          fi
+          echo "version=$pkg" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [version, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # the GitHub release
+      packages: write  # GHCR
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image names (GHCR needs lower case)
+        id: names
+        run: |
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          short="${GITHUB_SHA::7}"
+          {
+            echo "floodintel=$prefix/floodintel:$VERSION,$prefix/floodintel:sha-$short"
+            echo "mlflow=$prefix/floodintel-mlflow:$VERSION,$prefix/floodintel-mlflow:sha-$short"
+            echo "prefix=$prefix/"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Push floodintel image
+        id: floodintel
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/floodintel.Dockerfile
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            GIT_DIRTY=false
+          tags: ${{ steps.names.outputs.floodintel }}
+          labels: org.opencontainers.image.version=${{ env.VERSION }}
+          push: true
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=floodintel
+
+      - name: Push MLflow server image
+        id: mlflow
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/mlflow
+          tags: ${{ steps.names.outputs.mlflow }}
+          labels: org.opencontainers.image.version=${{ env.VERSION }}
+          push: true
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=mlflow
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIX: ${{ steps.names.outputs.prefix }}
+          FLOODINTEL_DIGEST: ${{ steps.floodintel.outputs.digest }}
+          MLFLOW_DIGEST: ${{ steps.mlflow.outputs.digest }}
+        run: |
+          cat > notes.md <<NOTES
+          ## Images
+
+          | Image | Digest |
+          |---|---|
+          | \`${PREFIX}floodintel:${VERSION}\` | \`${FLOODINTEL_DIGEST}\` |
+          | \`${PREFIX}floodintel-mlflow:${VERSION}\` | \`${MLFLOW_DIGEST}\` |
+
+          Run the stack from these images:
+
+          \`\`\`bash
+          FLOODINTEL_IMAGE_PREFIX=${PREFIX} FLOODINTEL_TAG=${VERSION} docker compose up -d --wait
+          \`\`\`
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --verify-tag \
+            --notes "$(cat notes.md)" --generate-notes  # --notes is prepended to generated notes

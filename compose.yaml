@@ -11,7 +11,8 @@
 name: floodintel
 
 x-floodintel: &floodintel
-  image: floodintel:${FLOODINTEL_TAG:-dev}
+  # Released images: FLOODINTEL_IMAGE_PREFIX=ghcr.io/<owner>/flood-intel-mlops/ FLOODINTEL_TAG=<version>
+  image: ${FLOODINTEL_IMAGE_PREFIX:-}floodintel:${FLOODINTEL_TAG:-dev}
   build:
     context: .
     dockerfile: docker/floodintel.Dockerfile
@@ -47,7 +48,7 @@ services:
     restart: unless-stopped
 
   mlflow:
-    image: floodintel-mlflow:${FLOODINTEL_TAG:-dev}
+    image: ${FLOODINTEL_IMAGE_PREFIX:-}floodintel-mlflow:${FLOODINTEL_TAG:-dev}
     build:
       context: docker/mlflow
     command:
