@@ -3,7 +3,8 @@
 #   2. both images built again from the same layer cache and pushed to GHCR as
 #      ghcr.io/<owner>/flood-intel-mlops/{floodintel,floodintel-mlflow}:{X.Y.Z,sha-<short>},
 #      with an SBOM and build provenance attached
-#   3. a GitHub release with generated notes and the image digests
+#   3. a GitHub release with generated notes and the image digests (an existing release for
+#      the tag, e.g. one made by hand, gets the digests added instead)
 # Models are not part of a release: they live in the registry (ADR 0005, 0006).
 name: release
 
@@ -115,5 +116,17 @@ jobs:
           FLOODINTEL_IMAGE_PREFIX=${PREFIX} FLOODINTEL_TAG=${VERSION} docker compose up -d --wait
           \`\`\`
           NOTES
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --verify-tag \
-            --notes "$(cat notes.md)" --generate-notes  # --notes is prepended to generated notes
+          # A release made by hand for this tag (e.g. on GitHub's "Draft a new release" page,
+          # which creates the tag and fires this workflow) is updated rather than duplicated:
+          # its own text is kept, followed by the image table. Running again replaces the table.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release view "$GITHUB_REF_NAME" --json body --jq .body \
+              | tr -d '\r' | sed '/^<!-- release-images -->$/,$d' \
+              | awk 'NF { while (n > 0) { print ""; n-- } print; next } { n++ }' > existing.md
+            { cat existing.md; echo; echo '<!-- release-images -->'; cat notes.md; } > body.md
+            gh release edit "$GITHUB_REF_NAME" --notes-file body.md
+          else
+            { echo '<!-- release-images -->'; cat notes.md; } > body.md
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --verify-tag \
+              --notes-file body.md --generate-notes  # the file is prepended to generated notes
+          fi
