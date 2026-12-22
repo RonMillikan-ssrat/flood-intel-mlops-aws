@@ -123,6 +123,14 @@ def test_cli_iceye_map(
     assert again["reused"] is True
     assert again["water_frac_unet"] == summary["water_frac_unet"]
     assert out.stat().st_mtime_ns == mtime
+    assert again["pad"] == 64
+    # other tiling -> mapped again
+    other_pad = tmp_path / "pad32.toml"
+    other_pad.write_text("pad = 32\n")
+    assert main([*argv, "--config", str(other_pad)]) == 0
+    repadded = json.loads(capsys.readouterr().out)
+    assert repadded["reused"] is False
+    assert repadded["pad"] == 32
     # another model -> mapped again
     other = dataclasses.replace(cfg, model_path=str(tmp_path / "m2.pt"), seed=1)
     train(other, data)

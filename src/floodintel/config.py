@@ -43,12 +43,15 @@ class TrainConfig:
 
 @dataclass(frozen=True)
 class IceyeConfig:
-    """Calibrating and mapping an ICEYE GRD. Defaults match notebook 03."""
+    """Calibrating and mapping an ICEYE GRD. Defaults match notebook 03, except `pad`."""
 
     target_spacing_m: float = 10.0  # block-average towards this pixel spacing
     target_looks: int = 4  # Sentinel-1 IW GRD has roughly 4-5 equivalent looks
     tile: int = 1024
-    pad: int = 32
+    # Context around each tile. 64 since v0.1.0 (notebook 03 and phases 1-6 used 32): on three
+    # ICEYE scenes it cut mask pixels that differ from an untiled run 16-55x for 11-15% more
+    # time (docs/phases/06-orchestration.md). The U-Net's receptive field is +-94 px.
+    pad: int = 64
     # sanity gates (see floodintel.iceye.check_calibration)
     max_dn_floor_ratio: float = 0.5  # 1st percentile / median of DN; ~0.12 for Rayleigh speckle
     sigma0_median_db_range: tuple[float, float] = (-20.0, -3.0)

@@ -77,6 +77,9 @@ are pixel-identical to notebook 03 now), so it is a decision to make on purpose.
 also costs compute: with 1024-px tiles, pad 64 processes (1152/1088)^2 = 1.12 times the pixels
 of pad 32 (not timed here).
 
+**Decided in v0.1.0:** the default is now pad 64, after timing it and comparing both against an
+untiled reference on three scenes ([phase 6](06-orchestration.md#tile-padding-32---64)).
+
 
 ## Caveats
 

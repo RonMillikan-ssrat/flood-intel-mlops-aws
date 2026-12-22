@@ -186,9 +186,15 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
     cfg = load_config(IceyeConfig, args.config)
     resolved = _pinned(args.model)
     if args.skip_existing and Path(args.out).exists():
-        previous = _existing_map_summary(args.out, resolved)
+        previous = _existing_map_summary(args.out, resolved, cfg.tile, cfg.pad)
         if previous is not None:
-            log.info("%s exists and was made with %s: not mapped again", args.out, resolved)
+            log.info(
+                "%s exists, made with %s (tile %d, pad %d): not mapped again",
+                args.out,
+                resolved,
+                cfg.tile,
+                cfg.pad,
+            )
             _emit({**previous, "reused": True}, args.out_json)
             return 0
     report = check_calibration(args.grd, cfg)
@@ -211,6 +217,8 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
         "output": args.out,
         "model": args.model,
         "model_resolved": resolved,
+        "tile": cfg.tile,
+        "pad": cfg.pad,
         "spacing_m": list(scene.spacing_m),
         "looks": scene.looks,
         "incidence_deg": [float(scene.incidence_deg[0]), float(scene.incidence_deg[-1])],
@@ -239,8 +247,9 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
     return 0
 
 
-def _existing_map_summary(path: str, resolved: str) -> dict[str, Any] | None:
-    """The summary stored in a finished map, if it was made with the same model version."""
+def _existing_map_summary(path: str, resolved: str, tile: int, pad: int) -> dict[str, Any] | None:
+    """The summary stored in a finished map, if it was made with the same model version and
+    tiling (maps from before v0.1.0 record no tiling and are made again)."""
     import rasterio
 
     with rasterio.open(path) as src:
@@ -248,6 +257,8 @@ def _existing_map_summary(path: str, resolved: str) -> dict[str, Any] | None:
     if tags.get("model_resolved") != resolved or "summary" not in tags:
         return None
     summary: dict[str, Any] = json.loads(tags["summary"])
+    if (summary.get("tile"), summary.get("pad")) != (tile, pad):
+        return None
     return summary
 
 

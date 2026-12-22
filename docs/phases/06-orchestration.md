@@ -107,6 +107,41 @@ midnight on D has `ds` = D, before any of D's scenes exist. `CronDataIntervalTim
 the run for D the interval [D, D+1) and starts it after D ends; this is reasoning from the
 documented semantics, confirmed by the run ids above, not a failure seen here.
 
+## Tile padding: 32 -> 64
+
+The open question from [phase 5](05-ci-cd.md#finding-tile-seams-in-iceye-maps), settled by
+measurement. Each scene was mapped with champion v1 at pad 0, 32, 64 and 128 (1024-px
+tiles). Pad 128 is wider than the U-Net's receptive field (+-94 px), so every pixel sees the
+same input it would in an untiled run: it is the reference. Times are single runs on the
+4 cores, with nothing else heavy running.
+
+| Scene (multilooked size) | Pad | Time | Mask pixels that differ from the reference | Max probability difference | U-Net water |
+|---|---|---|---|---|---|
+| QW86FH (8,606 x 10,285) | 0 | 50 s | 12,366 (0.0140%) | 0.78 | 1.0746% |
+| | 32 | 59 s | 1,169 (0.0013%) | 0.72 | 1.0666% |
+| | **64** | **68 s** | **21 (0.00002%)** | **0.04** | **1.0654%** |
+| | 128 | 81 s | 0 | 0 | 1.0654% |
+| W22JF3 (8,907 x 10,258) | 0 | 55 s | 0 | 0.30 | 0% |
+| | 32 | 60 s | 0 | 0.002 | 0% |
+| | **64** | **68 s** | **0** | **0.00006** | **0%** |
+| | 128 | 90 s | 0 | 0 | 0% |
+| TGZMP3 (17,233 x 26,156) | 0 | 297 s | 457,554 (0.1015%) | 0.88 | 9.3831% |
+| | 32 | 357 s | 53,252 (0.0118%) | 0.80 | 9.4313% |
+| | **64** | **395 s** | **3,254 (0.0007%)** | **0.40** | **9.4340%** |
+| | 128 | 473 s | 0 | 0 | 9.4346% |
+
+Pad 64 has 16-55 times fewer seam errors than pad 32 for 11-15% more time (the pixel count
+predicts 12%). Pad 128 removes the rest for another 19-32%. Pad 64 is the default from
+v0.1.0.
+
+What changes:
+
+- Bangladesh's U-Net water fraction is now 9.434%, not the 9.431% that matched notebook 03.
+  To reproduce the notebook, map with `--config` pointing at a TOML file with `pad = 32`.
+- Maps record `tile` and `pad`, and `--skip-existing` reuses a map only if the model version
+  *and* the tiling match. Maps made before v0.1.0 record no tiling, so the next DAG run
+  maps them again.
+
 ## Running it
 
 ```bash
