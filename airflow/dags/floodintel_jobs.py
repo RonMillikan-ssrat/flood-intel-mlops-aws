@@ -36,10 +36,14 @@ MODEL_NAME = "floodintel-unet-vv"
 CHAMPION = f"models:/{MODEL_NAME}@champion"
 HEAVY_POOL = "floodintel_heavy"  # maps and training: one at a time (4 cores, several GB)
 EXIT_GATE_FAILED = 3  # floodintel's exit code for a failed gate: the task is skipped
+EXIT_NO_PROFILE = 5  # `monitor check` without a profile yet: skipped too
+MONITOR_PROFILE = "data/monitoring/profile.json"  # `floodintel monitor profile ... --out` this
 
 
 def job_environment() -> dict[str, str]:
     env = {"MLFLOW_TRACKING_URI": os.environ.get("FLOODINTEL_TRACKING_URI", "http://mlflow:5000")}
+    if os.environ.get("FLOODINTEL_ALERT_WEBHOOK"):  # monitoring alerts, if set for Airflow
+        env["FLOODINTEL_ALERT_WEBHOOK"] = os.environ["FLOODINTEL_ALERT_WEBHOOK"]
     if os.environ.get("FLOODINTEL_CA_BUNDLE"):
         ca = "/etc/floodintel/ca.crt"
         env |= {"SSL_CERT_FILE": ca, "CURL_CA_BUNDLE": ca, "REQUESTS_CA_BUNDLE": ca}

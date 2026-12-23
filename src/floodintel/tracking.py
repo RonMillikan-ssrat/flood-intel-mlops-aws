@@ -300,3 +300,38 @@ def apply_promotion(decision: PromotionDecision, name: str = MODEL_NAME) -> str:
         mlflow.log_metrics(metrics)
         mlflow.log_dict(asdict(decision), "decision.json")
         return str(run.info.run_id)
+
+
+def previous_champion(name: str = MODEL_NAME) -> str | None:
+    """The version the current champion replaced (promotion tags it `replaced_by=<new>`)."""
+    current = alias_version(name, CHAMPION)
+    if current is None:
+        return None
+    before = [v for v in list_versions(name) if v.tags.get("replaced_by") == current]
+    return max((v.version for v in before), key=int, default=None)
+
+
+def rollback(reason: str, to: str | None = None, name: str = MODEL_NAME) -> dict[str, Any]:
+    """Move `champion` back (to the version it replaced, or to `to`), tag both versions and log
+    the rollback as a run in the promotion experiment, next to the decisions it undoes."""
+    c = client()
+    current = alias_version(name, CHAMPION)
+    if current is None:
+        raise ValueError(f"{name} has no champion to roll back")
+    target = to or previous_champion(name)
+    if target is None:
+        raise ValueError(f"no version recorded as replaced by v{current}; name one with --to")
+    if target == current:
+        raise ValueError(f"v{target} is already champion")
+    c.get_model_version(name, target)  # raises if it does not exist
+    c.set_registered_model_alias(name, CHAMPION, target)
+    c.set_model_version_tag(name, current, "promotion", "rolled_back")
+    c.set_model_version_tag(name, current, "rolled_back_reason", reason)
+    if c.get_model_version(name, target).tags.get("replaced_by") == current:
+        c.delete_model_version_tag(name, target, "replaced_by")  # a second rollback goes further
+    mlflow.set_experiment(EXPERIMENT_PROMOTE)
+    with mlflow.start_run(run_name=f"rollback-v{current}-to-v{target}") as run:
+        mlflow.set_tags({**git_tags(), "action": "rollback"})
+        mlflow.log_params({"from": current, "to": target, "reason": reason[:500]})
+        run_id = str(run.info.run_id)
+    return {"name": name, "from": current, "to": target, "reason": reason, "mlflow_run_id": run_id}

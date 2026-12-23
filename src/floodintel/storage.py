@@ -91,6 +91,16 @@ def download(uri: str | Path, local: str | Path) -> Path:
     return dst
 
 
+def find(prefix: str | Path, suffix: str) -> list[str]:
+    """Files under a local directory or gs:// prefix whose names end with suffix, sorted."""
+    if is_gcs(prefix):
+        bucket, key = split_gcs(str(prefix))
+        key = key.rstrip("/") + "/" if key else ""
+        blobs = _client().list_blobs(bucket, prefix=key)
+        return sorted(f"gs://{bucket}/{b.name}" for b in blobs if b.name.endswith(suffix))
+    return sorted(str(p) for p in Path(prefix).rglob(f"*{suffix}") if p.is_file())
+
+
 def _atomic_local(dst: Path, write: Any) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(f"{dst.name}.{uuid.uuid4().hex[:12]}.part")

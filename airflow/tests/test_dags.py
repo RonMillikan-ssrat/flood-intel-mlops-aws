@@ -37,6 +37,7 @@ def test_iceye_water_maps_shape(dagbag: DagBag) -> None:
         "scene.download",
         "scene.map",
         "report",
+        "monitor",
     }
     t = dag.task_dict
     assert t["plan"].upstream_task_ids == {"resolve_model", "discover"}
@@ -44,6 +45,12 @@ def test_iceye_water_maps_shape(dagbag: DagBag) -> None:
     assert t["scene.map"].upstream_task_ids == {"scene.download", "plan"}
     assert t["scene.download"].upstream_task_ids == {"plan"}
     assert t["report"].trigger_rule == "all_done"  # runs whatever happened to the scenes
+    assert t["monitor"].upstream_task_ids == {"report"}
+    assert t["monitor"].trigger_rule == "all_done"
+    assert t["monitor"].retries == 0
+    assert set(t["monitor"].skip_on_exit_code) == {jobs.EXIT_GATE_FAILED, jobs.EXIT_NO_PROFILE}
+    report_json = jobs.run_dir("iceye_water_maps") + "/report.json"
+    assert t["monitor"].command[:3] == ["monitor", "check", report_json]
     assert t["scene.map"].pool == jobs.HEAVY_POOL
     assert t["scene.download"].retries == 4
     assert not dag.catchup
@@ -70,6 +77,10 @@ def test_job_environment_and_mounts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FLOODINTEL_CA_BUNDLE", raising=False)
     assert [m["Source"] for m in jobs.job_mounts()] == ["/host/data"]
     assert "SSL_CERT_FILE" not in jobs.job_environment()
+    monkeypatch.delenv("FLOODINTEL_ALERT_WEBHOOK", raising=False)
+    assert "FLOODINTEL_ALERT_WEBHOOK" not in jobs.job_environment()
+    monkeypatch.setenv("FLOODINTEL_ALERT_WEBHOOK", "https://hooks.example/x")
+    assert jobs.job_environment()["FLOODINTEL_ALERT_WEBHOOK"] == "https://hooks.example/x"
     monkeypatch.setenv("FLOODINTEL_CA_BUNDLE", "/host/ca.crt")
     mounts = jobs.job_mounts()
     assert mounts[1]["Source"] == "/host/ca.crt"
@@ -129,6 +140,8 @@ def test_scene_status(
         p.write_text(json.dumps(summary))
     row = dagmod.scene_status("ICEYE_X", "models:/m/3")
     assert row["status"] == status
+    if summary is not None:
+        assert row["summary"] == js  # the job path monitor check reads
     if status == "gate_failed":
         assert row["reasons"] == ["DN floor"]
 

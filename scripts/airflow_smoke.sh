@@ -53,10 +53,19 @@ has "No data found" "$errors" || { echo "$errors"; exit 1; }
 
 echo "== iceye_water_maps for $DAY"
 rundir="data/airflow/iceye_water_maps/$DAY"
-rm -f "$rundir/report.json"
+rm -f "$rundir/report.json" "$rundir/monitoring.json"
 dc exec -T airflow-scheduler airflow dags test iceye_water_maps "$DAY" >"$log" 2>&1
 report=$(cat "$rundir/report.json")
 echo "$report"
 has '"model_resolved": "models:/floodintel-unet-vv/1"' "$report"
 has '"missing": 0' "$report"
+# phase 9: the monitor task ran (or was skipped: no data/monitoring/profile.json)
+if [ -f data/monitoring/profile.json ]; then
+    monitoring=$(cat "$rundir/monitoring.json")
+    has '"scenes": 0' "$monitoring"
+    has '"alert": 0' "$monitoring"
+    echo "monitor: checked, no alerts"
+else
+    echo "monitor: no data/monitoring/profile.json, so skipped"
+fi
 echo "== Airflow smoke OK"

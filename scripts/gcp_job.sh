@@ -12,7 +12,9 @@
 #
 # Settings: PROJECT (default: gcloud's project), ZONE (us-central1-a), IMAGE
 # (<region>-docker.pkg.dev/<project>/floodintel/floodintel:<pyproject version>, a release image), MODEL
-# (gs://<project>-floodintel/models/floodintel-unet-vv/1).
+# (gs://<project>-floodintel/models/floodintel-unet-vv/1), PROFILE (a monitoring profile, e.g.
+# gs://<project>-floodintel/monitoring/profile.json: the run's scenes are checked against it and
+# runs/<RUN_ID>/monitoring.json written; needs an image from v0.3.0 on; default: no check).
 set -euo pipefail
 
 PROJECT=${PROJECT:-$(gcloud config get-value project 2>/dev/null)}
@@ -23,6 +25,7 @@ BUCKET="gs://${PROJECT}-floodintel"
 VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
 IMAGE=${IMAGE:-${REGION}-docker.pkg.dev/${PROJECT}/floodintel/floodintel:${VERSION}}
 MODEL=${MODEL:-${BUCKET}/models/floodintel-unet-vv/1}
+PROFILE=${PROFILE:-}
 
 die() { echo "gcp_job: $*" >&2; exit 2; }
 vm_name() { echo "floodintel-job-$(echo "$1" | tr 'A-Z_' 'a-z-')"; }
@@ -51,6 +54,7 @@ cmd_run() {
   # 128 GiB machine: workers x 16 GiB leaves room for the OS and Docker
   args="cloud map --from $from --to $to --model $MODEL --out-prefix $BUCKET"
   args+=" --workers $workers --threads 4 --memory-limit 16GiB --run-id $run_id"
+  if [ -n "$PROFILE" ]; then args+=" --profile $PROFILE"; fi
   echo "starting $name from $tpl"
   echo "  image: $IMAGE"
   echo "  floodintel $args"

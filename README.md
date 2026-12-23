@@ -43,8 +43,8 @@ measured and monitored in later phases instead of being hidden.
 | 6 | [Orchestration](docs/phases/06-orchestration.md) | Airflow DAGs: daily ICEYE water maps with the champion, retraining behind the gate; retries, backfills, idempotent re-runs | ✅ Done |
 | 7 | [Cloud](docs/phases/07-cloud.md) | Terraform on GCP, results in Cloud Storage, many scenes at once with Dask on a self-deleting spot VM | ✅ Done |
 | 8 | [Kubeflow](docs/phases/08-kubeflow.md) | Retrain -> gate -> evaluate as a Kubeflow pipeline on a local Kubernetes cluster, MLflow in the cluster | ✅ Done |
-| 9 | Monitoring | Input and prediction drift, alerts, a rollback drill | ⏳ Next |
-| 10 | Prediction | NOAA National Water Model forecasts → flood likelihood | ⬜ |
+| 9 | [Monitoring](docs/phases/09-monitoring.md) | Inputs and predictions against a reference, canary scenes, alerts, rollback and a rollback drill | ✅ Done |
+| 10 | Prediction | NOAA National Water Model forecasts → flood likelihood | ⏳ Next |
 
 Design decisions are recorded as [Architecture Decision Records](docs/adr/).
 
@@ -119,6 +119,16 @@ kubectl -n kubeflow port-forward svc/ml-pipeline 8888:8888 &
 make kfp-smoke                                                         # 1 epoch, 8 chips, ~1.5 min
 uv run --group pipelines python scripts/kfp_run.py --seed 2            # a full retrain
 kubectl -n kubeflow port-forward svc/ml-pipeline-ui 8080:80            # runs, steps, artifacts
+```
+
+Monitoring (see [phase 9](docs/phases/09-monitoring.md)): map summaries against a reference
+profile, and rolling back a promotion.
+
+```bash
+make monitor-profile                                   # once, from the phase 7 backfill
+make monitor-check MAPS=data/maps                      # or gs://..., or a run's report.json
+floodintel registry rollback --reason "..."            # champion -> the version it replaced
+make rollback-drill                                    # the whole thing on a throwaway registry
 ```
 
 Releases (see [phase 5](docs/phases/05-ci-cd.md)): bump `version` in `pyproject.toml`, then

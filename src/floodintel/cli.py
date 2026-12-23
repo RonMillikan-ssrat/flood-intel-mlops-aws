@@ -14,6 +14,10 @@
     floodintel cloud map --from --to    map a date range's scenes in parallel on Dask
     floodintel registry promote         challenger -> champion if it passes the model check
                                         and is clearly better
+    floodintel registry rollback        champion -> the version it replaced (or --to N)
+    floodintel monitor profile LOC...   reference profile from map summaries (dirs, gs://, files)
+    floodintel monitor check LOC...     new summaries or run reports against a profile;
+                                        exit 4 on alerts
 
 --model accepts a checkpoint path or an MLflow URI such as models:/floodintel-unet-vv@champion.
 Tracking uses MLFLOW_TRACKING_URI (default sqlite:///mlruns.db in the working directory).
@@ -37,6 +41,8 @@ from floodintel import __version__
 log = logging.getLogger("floodintel")
 
 EXIT_GATE_FAILED = 3
+EXIT_ALERTS = 4  # monitor check found alerts
+EXIT_NO_PROFILE = 5  # monitor check: the profile does not exist (nothing to compare with yet)
 
 
 def _emit(obj: Any, out: str | None) -> None:
@@ -280,8 +286,45 @@ def cmd_cloud_map(args: argparse.Namespace) -> int:
     )
     with cluster as c, Client(c) as client:
         report = run(scenes, job, client, run_id=args.run_id, retries=args.retries)
-    _emit({k: v for k, v in report.to_dict().items() if k != "rows"}, args.out)
-    return 1 if report.counts()["failed"] else 0
+    result = {k: v for k, v in report.to_dict().items() if k != "rows"}
+    alerts = 0
+    if args.profile:
+        result["monitoring"] = _monitor_run(report.rows, args, report.run_id)
+        alerts = result["monitoring"].get("counts", {}).get("alert", 0)
+    _emit(result, args.out)
+    if report.counts()["failed"]:
+        return 1
+    return EXIT_ALERTS if alerts else 0
+
+
+def _monitor_run(
+    rows: list[dict[str, Any]], args: argparse.Namespace, run_id: str
+) -> dict[str, Any]:
+    """Check a cloud run's summaries against --profile; the report goes next to the run's."""
+    import os
+
+    from floodintel import monitoring, storage
+
+    if not storage.exists(args.profile):
+        log.warning("no profile at %s: run not checked", args.profile)
+        return {"profile": args.profile, "skipped": "no profile"}
+    profile = monitoring.Profile.from_dict(json.loads(storage.read_text(args.profile)))
+    summaries = [r for r in rows if "calibration" in r]
+    if not summaries:
+        return {"profile": profile.name, "skipped": "no summaries"}
+    report = monitoring.check(summaries, profile)
+    uri = storage.join(args.out_prefix, "runs", run_id, "monitoring.json")
+    storage.write_text(uri, json.dumps(report.to_dict(), indent=2) + "\n")
+    for f in report.findings:
+        log.log(logging.WARNING if f.severity != "info" else logging.INFO,
+                "[%s] %s %s", f.severity, f.check, f.message)  # fmt: skip
+    url = os.environ.get("FLOODINTEL_ALERT_WEBHOOK")
+    if report.alerts and url:
+        try:
+            _notify(url, monitoring.message(report))
+        except OSError as e:
+            log.error("could not send the alert to the webhook: %s", e)
+    return {"report": uri, "profile": profile.name, "counts": report.to_dict()["counts"]}
 
 
 def cmd_model_check(args: argparse.Namespace) -> int:
@@ -350,6 +393,62 @@ def cmd_registry_promote(args: argparse.Namespace) -> int:
     run_id = tracking.apply_promotion(decision, args.name)
     _emit({**asdict(decision), "mlflow_run_id": run_id}, args.out)
     return 0
+
+
+def cmd_registry_rollback(args: argparse.Namespace) -> int:
+    from floodintel import tracking
+
+    _emit(tracking.rollback(args.reason, args.to, args.name), args.out)
+    return 0
+
+
+def cmd_monitor_profile(args: argparse.Namespace) -> int:
+    from floodintel import monitoring, storage
+
+    paths = monitoring.summary_paths(args.summaries)
+    profile = monitoring.build_profile(monitoring.load_summaries(paths), args.name)
+    storage.write_text(args.out, json.dumps(profile.to_dict(), indent=2) + "\n")
+    d = profile.to_dict()
+    _emit({k: d[k] for k in ("name", "model_resolved", "scenes", "mapped", "gate_pass_rate",
+                             "processors")} | {"out": str(args.out)}, None)  # fmt: skip
+    return 0
+
+
+def _notify(url: str, text: str) -> None:
+    import urllib.request
+
+    req = urllib.request.Request(
+        url, data=json.dumps({"text": text}).encode(), headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(req, timeout=10) as r:  # the operator's URL
+        log.info("alert sent to the webhook: HTTP %s", r.status)
+
+
+def cmd_monitor_check(args: argparse.Namespace) -> int:
+    import os
+
+    from floodintel import monitoring, storage
+
+    if not storage.exists(args.profile):
+        log.warning("no profile at %s: build one with `floodintel monitor profile`", args.profile)
+        return EXIT_NO_PROFILE
+    profile = monitoring.Profile.from_dict(json.loads(storage.read_text(args.profile)))
+    paths = monitoring.summary_paths(args.summaries)
+    if not paths:  # a wrong path, most likely; a report of a day without scenes is fine
+        raise ValueError(f"no map summaries in {' '.join(args.summaries)}")
+    summaries = monitoring.load_summaries(paths)
+    report = monitoring.check(summaries, profile)
+    _emit(report.to_dict(), args.out)
+    for f in report.findings:
+        log.log(logging.WARNING if f.severity != "info" else logging.INFO,
+                "[%s] %s %s", f.severity, f.check, f.message)  # fmt: skip
+    url = args.webhook or os.environ.get("FLOODINTEL_ALERT_WEBHOOK")
+    if report.alerts and url:
+        try:
+            _notify(url, monitoring.message(report))
+        except OSError as e:  # the report and the exit code still say it
+            log.error("could not send the alert to the webhook: %s", e)
+    return EXIT_ALERTS if report.alerts else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -482,6 +581,31 @@ def build_parser() -> argparse.ArgumentParser:
     out(rp)
     rp.set_defaults(func=cmd_registry_promote)
 
+    rb = r.add_parser("rollback", help="champion -> the version it replaced, or --to N")
+    rb.add_argument("--name", default="floodintel-unet-vv")
+    rb.add_argument("--to", help="version to make champion (default: the one replaced)")
+    rb.add_argument("--reason", required=True, help="why; recorded on the version and the run")
+    out(rb)
+    rb.set_defaults(func=cmd_registry_rollback)
+
+    mo = sub.add_parser(
+        "monitor", help="inputs and predictions against a reference"
+    ).add_subparsers(dest="monitor_cmd", required=True)
+    mp = mo.add_parser("profile", help="reference profile from map summaries")
+    mp.add_argument("summaries", nargs="+", help="summary files, directories or gs:// prefixes")
+    mp.add_argument("--name", required=True, help="e.g. the period or run it describes")
+    mp.add_argument("--out", required=True, help="profile JSON (local or gs://)")
+    mp.set_defaults(func=cmd_monitor_profile)
+
+    mk = mo.add_parser(
+        "check", help="new summaries against a profile; exit 4 on alerts, 5 without a profile"
+    )
+    mk.add_argument("summaries", nargs="+", help="summary files, directories or gs:// prefixes")
+    mk.add_argument("--profile", required=True)
+    mk.add_argument("--webhook", help="POST alerts here (default: $FLOODINTEL_ALERT_WEBHOOK)")
+    out(mk)
+    mk.set_defaults(func=cmd_monitor_check)
+
     c = sub.add_parser("cloud", help="many scenes on Dask; gs:// or local storage").add_subparsers(
         dest="cloud_cmd", required=True
     )
@@ -507,6 +631,11 @@ def build_parser() -> argparse.ArgumentParser:
     cm.add_argument("--run-id", help="default: the start time, UTC")
     cm.add_argument("--threshold-db", type=float, default=-16.75)
     cm.add_argument("--config", help="TOML file with IceyeConfig fields")
+    cm.add_argument(
+        "--profile",
+        help="monitoring profile: check the run's scenes, write runs/<id>/monitoring.json, "
+        "exit 4 on alerts ($FLOODINTEL_ALERT_WEBHOOK gets them)",
+    )
     out(cm)
     cm.set_defaults(func=cmd_cloud_map)
     return p

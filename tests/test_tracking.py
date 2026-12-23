@@ -287,3 +287,61 @@ def test_pin_model_uri(store: Path) -> None:
     assert tracking.pin_model_uri("runs:/abc/model") == "runs:/abc/model"
     with pytest.raises(ValueError, match="no alias 'champion'"):
         tracking.pin_model_uri("models:/floodintel-unet-vv@champion")
+
+
+# ----------------------------------------------------------------- rollback
+
+
+@pytest.fixture
+def promoted_twice(store: Path) -> list[str]:
+    """v1 champion, then v2 promoted over it (as `registry promote` would); v3 rejected."""
+    from floodintel import tracking
+
+    for name, seed in (("a", 0), ("b", 1), ("c", 2)):
+        cfg = tiny_cfg(store, name, seed)
+        with tracking.TrainRun(cfg, "x") as run:
+            run.finish(train(cfg, synthetic_stack()))
+        tracking.register(run.run_id)
+    tracking.apply_promotion(decide("1", None, None))
+    tracking.apply_promotion(decide("2", "1", (0.60, 0.57, boot(0.03, 0.01, 0.05))))
+    tracking.apply_promotion(decide("3", "2", (0.50, 0.60, boot(-0.1, -0.2, -0.05))))
+    return ["1", "2", "3"]
+
+
+def test_rollback_to_the_replaced_version(promoted_twice: list[str]) -> None:
+    from floodintel import tracking
+
+    assert tracking.alias_version(tracking.MODEL_NAME, "champion") == "2"
+    assert tracking.previous_champion() == "1"  # not 3: it never was champion
+    out = tracking.rollback("canary changed")
+    assert (out["from"], out["to"]) == ("2", "1")
+    c = tracking.client()
+    assert tracking.alias_version(tracking.MODEL_NAME, "champion") == "1"
+    v2 = c.get_model_version(tracking.MODEL_NAME, "2").tags
+    assert v2["promotion"] == "rolled_back"
+    assert v2["rolled_back_reason"] == "canary changed"
+    assert "replaced_by" not in c.get_model_version(tracking.MODEL_NAME, "1").tags
+    run = c.get_run(out["mlflow_run_id"])
+    assert run.data.tags["action"] == "rollback"
+    assert run.data.params == {"from": "2", "to": "1", "reason": "canary changed"}
+    with pytest.raises(ValueError, match="no version recorded as replaced by v1"):
+        tracking.rollback("again")
+
+
+def test_rollback_to_a_named_version(promoted_twice: list[str]) -> None:
+    from floodintel import tracking
+
+    assert tracking.rollback("try 3", to="3")["to"] == "3"
+    assert tracking.alias_version(tracking.MODEL_NAME, "champion") == "3"
+    with pytest.raises(ValueError, match="already champion"):
+        tracking.rollback("same", to="3")
+
+
+def test_rollback_without_champion_fails(store: Path) -> None:
+    assert main(["registry", "rollback", "--reason", "x"]) == 2
+
+
+def test_cli_rollback(promoted_twice: list[str], tmp_path: Path) -> None:
+    out = tmp_path / "rollback.json"
+    assert main(["registry", "rollback", "--reason", "drill", "--out", str(out)]) == 0
+    assert json.loads(out.read_text())["to"] == "1"

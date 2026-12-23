@@ -4,7 +4,7 @@ One run per acquisition day (UTC) `ds`, started after that day ends:
 
     resolve_model ─┐
                    ├─> plan ─> scene[i]: download ─> map ─┐
-    discover ──────┘                                      ├─> report
+    discover ──────┘                                      ├─> report ─> monitor
                                                           ┘
 
 - resolve_model: `champion` -> `models:/floodintel-unet-vv/<n>`, once per run, so every scene
@@ -13,6 +13,10 @@ One run per acquisition day (UTC) `ds`, started after that day ends:
 - scene[i]: one mapped task group per scene. download retries with backoff (network);
   map exits 3 when the calibration gate rejects the scene, which skips it.
 - report: one JSON per run, whatever happened to the scenes; it fails the run if a scene failed.
+- monitor: `floodintel monitor check` of the day's scenes against the monitoring profile
+  (data/monitoring/profile.json; phase 9). Alerts fail the task, so they show, and notify, like
+  any failure; without a profile it is skipped. Not retried: the same input gives the same
+  answer.
 
 Re-running is safe: a complete GRD is not downloaded again, a map already made with the same
 model version is reused (`--skip-existing`), and all files are written under a temporary name
@@ -31,7 +35,10 @@ from airflow.sdk import CronDataIntervalTimetable, dag, task, task_group
 
 from floodintel_jobs import (
     CHAMPION,
+    EXIT_GATE_FAILED,
+    EXIT_NO_PROFILE,
     HEAVY_POOL,
+    MONITOR_PROFILE,
     in_airflow,
     job,
     map_paths,
@@ -116,10 +123,27 @@ def iceye_water_maps() -> None:
             raise RuntimeError(f"no result for {missing}; see their download/map task logs")
         return out["counts"]
 
+    monitor = job(
+        "monitor",
+        [
+            "monitor",
+            "check",
+            f"{RUN}/report.json",
+            "--profile",
+            MONITOR_PROFILE,
+            "--out",
+            f"{RUN}/monitoring.json",
+        ],
+        retries=0,
+        trigger_rule="all_done",  # also when a scene failed: check the ones that were mapped
+        skip_on_exit_code=[EXIT_GATE_FAILED, EXIT_NO_PROFILE],
+        execution_timeout=timedelta(minutes=10),
+    )
+
     planned = plan()
     [resolve, discover] >> planned
     groups = scene.expand_kwargs(planned)
-    groups >> report()
+    groups >> report() >> monitor
 
 
 STATUSES = ("mapped", "reused", "gate_failed", "missing")
@@ -157,7 +181,7 @@ def scene_status(scene: str, model_resolved: str) -> dict[str, Any]:
         status = "reused"
     else:
         status = "mapped"
-    row: dict[str, Any] = {"scene": scene, "status": status}
+    row: dict[str, Any] = {"scene": scene, "status": status, "summary": summary_path}
     if s.get("mapped"):
         row |= {
             k: s.get(k)

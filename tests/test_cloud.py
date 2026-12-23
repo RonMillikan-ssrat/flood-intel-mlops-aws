@@ -52,6 +52,10 @@ class FakeClient:
     def __init__(self) -> None:
         self.store: dict[str, bytes] = {}
 
+    def list_blobs(self, bucket: str, prefix: str = "") -> list[Any]:
+        keys = [k.split("/", 1)[1] for k in self.store if k.startswith(f"{bucket}/")]
+        return [type("Blob", (), {"name": k})() for k in sorted(keys) if k.startswith(prefix)]
+
     def bucket(self, name: str) -> Any:
         client = self
 
@@ -182,6 +186,31 @@ def scenes(
     return refs, fetched
 
 
+def test_find(gcs: dict[str, bytes], tmp_path: Path) -> None:
+    for key in ("maps/A/water_m-v1.json", "maps/A/water_m-v1.tif", "maps/B/x.json", "mapsx/y.json"):
+        storage.write_text(f"gs://b/{key}", "{}")
+        (tmp_path / key).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / key).write_text("{}")
+    assert storage.find("gs://b/maps", ".json") == [
+        "gs://b/maps/A/water_m-v1.json",
+        "gs://b/maps/B/x.json",
+    ]  # not mapsx/: the prefix is a directory
+    assert storage.find(tmp_path / "maps", ".json") == [
+        str(tmp_path / "maps/A/water_m-v1.json"),
+        str(tmp_path / "maps/B/x.json"),
+    ]
+
+
+def test_scene_paths(tmp_path: Path) -> None:
+    job = cloud.Job(model="m", out="gs://b/out")
+    tif, js = cloud.scene_paths(job, "S1", "models:/floodintel-unet-vv/3")
+    assert js == "gs://b/out/maps/S1/water_floodintel-unet-vv-v3.json"
+    assert tif.endswith("water_floodintel-unet-vv-v3.tif")
+    # a model published from a file: its slashes must not become directories
+    _, js = cloud.scene_paths(job, "S1", "data/models/unet_vv_seed1.pt")
+    assert js == "gs://b/out/maps/S1/water_data_models_unet_vv_seed1.pt.json"
+
+
 def test_publish_model_records_its_version(gcs: dict[str, bytes], tiny_model: str) -> None:
     meta = cloud.publish_model(tiny_model, "gs://b/models/m/3", "models:/m/3")
     assert meta["model_resolved"] == "models:/m/3"
@@ -265,3 +294,40 @@ def test_cloud_map_equals_iceye_map(
         np.testing.assert_array_equal(a.read(), b.read())
     for k in ("water_frac_unet", "water_frac_threshold", "agreement_iou", "tile", "pad"):
         assert row[k] == summary[k]
+
+
+def test_run_is_checked_against_a_profile(
+    gcs: dict[str, bytes],
+    tiny_model: str,
+    client: Client,
+    scenes: tuple[list[dict[str, str]], list[str]],
+    tmp_path: Path,
+) -> None:
+    """`cloud map --profile`: the run's rows are its summaries; a re-run of the reference's
+    scenes is clean, a changed answer on one of them is a canary alert."""
+    import argparse
+
+    from floodintel import cli, monitoring
+
+    refs, _ = scenes
+    cloud.publish_model(tiny_model, "gs://b/models/m/3", "models:/m/3")
+    job = cloud.Job(
+        model="gs://b/models/m/3", out="gs://b", torch_threads=1, work_dir=str(tmp_path)
+    )
+    rows = cloud.run(refs, job, client, run_id="r").rows
+    profile = monitoring.build_profile([r for r in rows if "calibration" in r], "ref")
+    storage.write_text("gs://b/monitoring/profile.json", json.dumps(profile.to_dict()))
+    args = argparse.Namespace(profile="gs://b/monitoring/profile.json", out_prefix="gs://b")
+
+    out = cli._monitor_run(rows, args, "r")
+    assert out["counts"] == {"alert": 0, "warn": 0, "info": 0}
+    assert json.loads(gcs["b/runs/r/monitoring.json"])["scenes"] == len(refs)
+
+    mapped = next(r for r in rows if r.get("mapped"))
+    changed = [
+        r | {"water_frac_unet": r["water_frac_unet"] + 0.1} if r is mapped else r for r in rows
+    ]
+    assert cli._monitor_run(changed, args, "r2")["counts"]["alert"] == 1
+
+    missing = argparse.Namespace(profile="gs://b/none.json", out_prefix="gs://b")
+    assert cli._monitor_run(rows, missing, "r3")["skipped"] == "no profile"

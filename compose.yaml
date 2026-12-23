@@ -54,6 +54,7 @@ x-airflow: &airflow
     FLOODINTEL_UID: ${FLOODINTEL_UID:-1000}
     FLOODINTEL_GID: ${FLOODINTEL_GID:-1000}
     FLOODINTEL_CA_BUNDLE: ${FLOODINTEL_CA_BUNDLE:-}
+    FLOODINTEL_ALERT_WEBHOOK: ${FLOODINTEL_ALERT_WEBHOOK:-}  # monitoring alerts (phase 9); optional
   volumes:
     - ./airflow/dags:/opt/airflow/dags:ro
     - ./data:/opt/floodintel/data

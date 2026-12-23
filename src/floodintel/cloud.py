@@ -86,8 +86,14 @@ def _safe(uri: str) -> str:
 
 
 def scene_paths(job: Job, scene: str, resolved: str) -> tuple[str, str]:
-    name, _, version = resolved.removeprefix("models:/").rpartition("/")
-    base = storage.join(job.out, "maps", scene, f"water_{name}-v{version}")
+    """water_<name>-v<n> for a registry version; for a model published from a file, the
+    file's path made safe (its slashes would otherwise become directories)."""
+    if resolved.startswith("models:/"):
+        name, _, version = resolved.removeprefix("models:/").rpartition("/")
+        stem = f"{name}-v{version}"
+    else:
+        stem = _safe(resolved)
+    base = storage.join(job.out, "maps", scene, f"water_{stem}")
     return f"{base}.tif", f"{base}.json"
 
 
