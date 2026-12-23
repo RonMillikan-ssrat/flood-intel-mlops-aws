@@ -120,6 +120,10 @@ The gate measures Sen1Floods11 (Sentinel-1); canaries are where a model change s
 | 3. `registry rollback --reason ...` | v2 -> v1 |
 | 4. checks | champion is v1; its checkpoint has v1's bytes; v2 tagged `rolled_back` with the reason; the rollback is a run in `unet-vv-promotion`; a second rollback is refused |
 
+**Release.** v0.3.0 (release run 51429733021): the job image, `sha256:546e5abf…`, is the same
+on GHCR and in Artifact Registry; `floodintel --version`, `monitor check`, `registry rollback`
+and `cloud map --profile` work in the image pulled from Artifact Registry.
+
 **Airflow.** `make airflow-smoke` with the rebuilt image: the `monitor` task ran in the job
 container on a day without scenes and wrote an empty, alert-free report (96 s in all).
 
@@ -144,8 +148,9 @@ without it the task is skipped. After a rebuild, upload it to the bucket as well
 - **Canaries on a schedule.** The canary check compares whatever reference scenes are mapped
   again; nothing maps them again on its own yet. A monthly cloud run over the backfill's dates
   (cents of spot VM time) would do it, and so would a canary step before promotion.
-- **A release image with these commands** (`gcp_job.sh` passes `--profile` only when `PROFILE`
-  is set, because the v0.2.0 image does not know it).
+- **A cloud job with `PROFILE` set.** Release v0.3.0's job image has the commands (checked in
+  the pulled image), but no cloud run has used them yet. `gcp_job.sh` passes `--profile` only
+  when `PROFILE` is set, because images before v0.3.0 do not know it.
 - **The gate rejections.** 12 of 41 reference scenes failed the gate; if the gate changes, the
   profile's pass rate must be rebuilt with it.
 - **Anything with labels:** no ground truth for ICEYE scenes exists here.
