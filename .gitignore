@@ -36,3 +36,11 @@ mlartifacts/
 
 # Local docker compose settings (proxy CA, UIDs)
 .env
+
+# Terraform (phase 7): local working files and state; the lock files are committed
+infra/**/.terraform/
+infra/**/.terraform-validate/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example

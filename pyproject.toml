@@ -6,6 +6,8 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.16",      # schema migrations for MLflow's SQLite store
+    "dask[distributed]>=2025.1",  # scenes in parallel on one machine or a cluster (phase 7)
+    "google-cloud-storage>=3.0",  # gs:// inputs and outputs (phase 7)
     "mlflow-skinny>=3.18.2",  # tracking client and registry (ADR 0005); no server or UI
     "numpy>=2.0",
     "rasterio>=1.5.2",
@@ -116,6 +118,16 @@ files = ["src"]
 # rasterio ships no type information; its use is confined to sen1floods11.py and iceye.py
 module = ["rasterio", "rasterio.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# google-cloud-storage ships no stubs; used only in storage.py
+module = ["google.cloud", "google.cloud.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Dask's distributed API is untyped; its use is confined to cloud.py and the CLI's cloud map
+module = ["floodintel.cloud", "floodintel.cli"]
+disallow_untyped_calls = false
 
 # ---------------------------------------------------------------- uv
 # CPU-only PyTorch wheels (see ADR 0004): PyPI's Linux torch pulls ~3 GB of CUDA libraries.

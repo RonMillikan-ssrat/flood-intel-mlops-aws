@@ -99,6 +99,25 @@ def discover(
     return sorted(found, key=lambda r: r.acquired)
 
 
+def discover_range(
+    start: date, end: date, modes: Iterable[str] = DEFAULT_MODES, catalog: str = CATALOG
+) -> list[SceneRef]:
+    """Scenes acquired from `start` to `end` (inclusive, UTC days): one listing per month."""
+    if end < start:
+        raise ValueError(f"end {end} is before start {start}")
+    wanted = set(modes)
+    lo, hi = start.isoformat(), end.isoformat()
+    found: list[SceneRef] = []
+    year, month = start.year, start.month
+    while (year, month) <= (end.year, end.month):
+        for key in list_keys(f"stac-items/{year:04d}/{month:02d}/", catalog):
+            r = parse_key(key, catalog)
+            if r and r.mode in wanted and lo <= r.acquired[:10] <= hi:
+                found.append(r)
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return sorted(found, key=lambda r: r.acquired)
+
+
 def grd_url(item: dict[str, Any]) -> str:
     try:
         return str(item["assets"]["grd-cog"]["href"])

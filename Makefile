@@ -1,5 +1,5 @@
 .PHONY: help install lint format typecheck test test-fast test-golden mlflow-ui check clean \
-	images stack-up stack-down stack-smoke airflow-up airflow-down airflow-dags airflow-test airflow-smoke
+	images stack-up stack-down stack-smoke airflow-up airflow-down airflow-dags airflow-test airflow-smoke infra-check
 
 # Local settings for docker compose (.env, not committed: proxy CA, UIDs) apply to make too.
 -include .env
@@ -77,6 +77,15 @@ airflow-smoke:  ## One real Airflow run of iceye_water_maps on a throwaway stack
 airflow-dags:  ## DAG import errors (none expected) and the DAG list
 	docker compose --profile airflow exec -T airflow-scheduler airflow dags list-import-errors
 	docker compose --profile airflow exec -T airflow-scheduler airflow dags list
+
+TERRAFORM ?= terraform
+infra-check:  ## Terraform fmt and validate for infra/gcp (no cloud access needed), shell syntax of the job scripts
+	$(TERRAFORM) fmt -recursive -check infra/gcp
+	# own data dir: never touches the real backend configuration in .terraform/
+	for d in infra/gcp/bootstrap infra/gcp; do \
+	  TF_DATA_DIR=.terraform-validate $(TERRAFORM) -chdir=$$d init -backend=false -input=false >/dev/null && \
+	  TF_DATA_DIR=.terraform-validate $(TERRAFORM) -chdir=$$d validate || exit 1; done
+	bash -n scripts/gcp_job.sh infra/gcp/grant_job_roles.sh
 
 check: lint typecheck test-fast  ## What CI runs on every push
 

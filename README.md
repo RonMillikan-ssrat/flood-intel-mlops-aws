@@ -41,8 +41,8 @@ measured and monitored in later phases instead of being hidden.
 | 4 | [Containers](docs/phases/04-containers.md) | One job image for training and inference, MLflow server + PostgreSQL in docker compose | ✅ Done |
 | 5 | [CI/CD](docs/phases/05-ci-cd.md) | Image builds and stack smoke test in CI, model smoke test as a promotion gate, tagged releases to GHCR | ✅ Done |
 | 6 | [Orchestration](docs/phases/06-orchestration.md) | Airflow DAGs: daily ICEYE water maps with the champion, retraining behind the gate; retries, backfills, idempotent re-runs | ✅ Done |
-| 7 | Cloud | Terraform, object storage, scaled scene processing with Dask | ⏳ Next |
-| 8 | Kubeflow | Training pipeline on Kubernetes (kind locally) | ⬜ |
+| 7 | [Cloud](docs/phases/07-cloud.md) | Terraform on GCP, results in Cloud Storage, many scenes at once with Dask on a self-deleting spot VM | ✅ Done |
+| 8 | Kubeflow | Training pipeline on Kubernetes (kind locally) | ⏳ Next |
 | 9 | Monitoring | Input and prediction drift, alerts, a rollback drill | ⬜ |
 | 10 | Prediction | NOAA National Water Model forecasts → flood likelihood | ⬜ |
 
@@ -98,6 +98,16 @@ docker compose exec airflow-scheduler airflow backfill create --dag-id iceye_wat
     --from-date 2026-08-26 --to-date 2026-08-28   # maps in data/maps/, reports in data/airflow/
 docker compose exec airflow-scheduler airflow dags trigger retrain_promote --conf '{"seed": 2}'
 make airflow-test airflow-smoke                    # DAG tests; one real run on a throwaway stack
+```
+
+In the cloud (see [phase 7](docs/phases/07-cloud.md)): Terraform in `infra/gcp` sets up a bucket,
+an image registry and a spot-VM template; one command maps a date range on a VM that deletes
+itself afterwards (the 41 scan scenes since 2024: 54 min, ~$0.61).
+
+```bash
+terraform -chdir=infra/gcp apply -var project_id=PROJECT     # once; see the phase 7 doc
+floodintel cloud publish-model models:/floodintel-unet-vv@champion --to gs://PROJECT-floodintel/models/floodintel-unet-vv/1
+scripts/gcp_job.sh run --from 2024-01-01 --to 2026-12-22      # maps in gs://PROJECT-floodintel/maps/
 ```
 
 Releases (see [phase 5](docs/phases/05-ci-cd.md)): bump `version` in `pyproject.toml`, then

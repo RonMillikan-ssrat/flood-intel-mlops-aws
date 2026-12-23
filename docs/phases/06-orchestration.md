@@ -176,5 +176,5 @@ Notes:
   a laptop stack on 127.0.0.1; phase 8 moves jobs to Kubernetes pods.
 - **Alerts.** A failed run is visible in the UI and in `report.json`, but nobody is told.
   Phase 9 (monitoring) adds alerting.
-- **Many scenes a day.** Maps run one at a time on one machine (~1.5-8 min each). Phase 7 moves
-  scene processing to the cloud.
+- **Many scenes a day.** Maps run one at a time on one machine (~1.5-8 min each). [Phase 7](07-cloud.md)
+  maps many scenes at once in the cloud.

@@ -10,6 +10,8 @@
     floodintel iceye download ITEM      fetch a scene's GRD
     floodintel registry list            model versions and aliases
     floodintel model check --model F    smoke test: contract and behaviour, no dataset
+    floodintel cloud publish-model M    copy a model, with its registry version, to gs:// or a dir
+    floodintel cloud map --from --to    map a date range's scenes in parallel on Dask
     floodintel registry promote         challenger -> champion if it passes the model check
                                         and is clearly better
 
@@ -29,8 +31,6 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
-
-import numpy as np
 
 from floodintel import __version__
 
@@ -179,14 +179,12 @@ def cmd_iceye_check(args: argparse.Namespace) -> int:
 
 def cmd_iceye_map(args: argparse.Namespace) -> int:
     from floodintel.config import IceyeConfig, load_config
-    from floodintel.iceye import calibrate, check_calibration, write_water_map
-    from floodintel.inference import water_probability
-    from floodintel.threshold import ThresholdModel
+    from floodintel.mapping import existing_map_summary, map_scene
 
     cfg = load_config(IceyeConfig, args.config)
     resolved = _pinned(args.model)
     if args.skip_existing and Path(args.out).exists():
-        previous = _existing_map_summary(args.out, resolved, cfg.tile, cfg.pad)
+        previous = existing_map_summary(args.out, resolved, cfg)
         if previous is not None:
             log.info(
                 "%s exists, made with %s (tile %d, pad %d): not mapped again",
@@ -197,69 +195,21 @@ def cmd_iceye_map(args: argparse.Namespace) -> int:
             )
             _emit({**previous, "reused": True}, args.out_json)
             return 0
-    report = check_calibration(args.grd, cfg)
-    if not report.passed and not args.force:
-        log.error("calibration gate failed: %s (use --force to map anyway)", report.reasons)
-        _emit({"calibration": report.to_dict(), "mapped": False}, args.out_json)
-        return EXIT_GATE_FAILED
-    model, card = _load_model(resolved, args.notebook_checkpoint)
-    threshold = ThresholdModel(args.threshold_db)
-
-    scene = calibrate(args.grd, cfg)
-    prob = water_probability(model, card.scaling, scene.db, tile=cfg.tile, pad=cfg.pad)
-    ok = np.isfinite(scene.db)
-    unet = (prob > card.cut_off) & ok
-    thr = threshold.predict(scene.db) & ok
-    n = int(ok.sum())
-    summary = {
-        "calibration": report.to_dict(),
-        "mapped": True,
-        "output": args.out,
-        "model": args.model,
-        "model_resolved": resolved,
-        "tile": cfg.tile,
-        "pad": cfg.pad,
-        "spacing_m": list(scene.spacing_m),
-        "looks": scene.looks,
-        "incidence_deg": [float(scene.incidence_deg[0]), float(scene.incidence_deg[-1])],
-        "median_sigma0_db": float(np.nanmedian(scene.db[::7, ::7])),
-        "water_frac_unet": int(unet.sum()) / max(n, 1),
-        "water_frac_threshold": int(thr.sum()) / max(n, 1),
-        "agreement_iou": int((unet & thr).sum()) / max(int((unet | thr).sum()), 1),
-        "reused": False,
-    }
-    write_water_map(
-        args.out,
+    summary = map_scene(
         args.grd,
-        scene,
-        prob,
-        thr,
-        tags={
-            "floodintel_version": __version__,
-            "model": args.model,
-            "model_resolved": resolved,
-            "unet_cut_off": str(card.cut_off),
-            "threshold_db": str(threshold.db),
-            "summary": json.dumps(summary, default=float),
-        },
+        lambda: _load_model(resolved, args.notebook_checkpoint),
+        cfg,
+        args.out,
+        model_label=args.model,
+        model_resolved=resolved,
+        threshold_db=args.threshold_db,
+        force=args.force,
     )
     _emit(summary, args.out_json)
+    if not summary["mapped"]:
+        log.error("use --force to map anyway")
+        return EXIT_GATE_FAILED
     return 0
-
-
-def _existing_map_summary(path: str, resolved: str, tile: int, pad: int) -> dict[str, Any] | None:
-    """The summary stored in a finished map, if it was made with the same model version and
-    tiling (maps from before v0.1.0 record no tiling and are made again)."""
-    import rasterio
-
-    with rasterio.open(path) as src:
-        tags = src.tags()
-    if tags.get("model_resolved") != resolved or "summary" not in tags:
-        return None
-    summary: dict[str, Any] = json.loads(tags["summary"])
-    if (summary.get("tile"), summary.get("pad")) != (tile, pad):
-        return None
-    return summary
 
 
 def cmd_iceye_discover(args: argparse.Namespace) -> int:
@@ -284,6 +234,54 @@ def cmd_iceye_download(args: argparse.Namespace) -> int:
 def cmd_registry_resolve(args: argparse.Namespace) -> int:
     _emit({"model": args.model, "model_resolved": _pinned(args.model)}, args.out)
     return 0
+
+
+def cmd_cloud_publish_model(args: argparse.Namespace) -> int:
+    from floodintel.cloud import publish_model
+
+    resolved = _pinned(args.model)
+    src: str | Path = resolved
+    if resolved.startswith(("models:/", "runs:/")):
+        from floodintel.tracking import resolve_checkpoint
+
+        src = resolve_checkpoint(resolved)
+    _emit({"to": args.to, **publish_model(str(src), args.to, resolved, args.model)}, args.out)
+    return 0
+
+
+def cmd_cloud_map(args: argparse.Namespace) -> int:
+    from datetime import date
+
+    from floodintel.cloud import Job, local_cluster, run
+    from floodintel.config import IceyeConfig, load_config
+    from floodintel.iceye_catalog import discover_range
+
+    modes = tuple(m.strip() for m in args.modes.split(",") if m.strip())
+    refs = discover_range(date.fromisoformat(args.start), date.fromisoformat(args.end), modes)
+    scenes = [r.to_dict() for r in refs][: args.limit or None]
+    log.info("%d scenes from %s to %s (%s)", len(scenes), args.start, args.end, ",".join(modes))
+    job = Job(
+        model=args.model,
+        out=args.out_prefix,
+        cfg=load_config(IceyeConfig, args.config),
+        threshold_db=args.threshold_db,
+        torch_threads=args.threads,
+        work_dir=args.work_dir,
+    )
+    from contextlib import nullcontext
+
+    from distributed import Client
+
+    # close the client, then the cluster: the other order logs connection errors at exit
+    cluster = (
+        nullcontext(args.scheduler)
+        if args.scheduler
+        else local_cluster(args.workers, args.memory_limit)
+    )
+    with cluster as c, Client(c) as client:
+        report = run(scenes, job, client, run_id=args.run_id, retries=args.retries)
+    _emit({k: v for k, v in report.to_dict().items() if k != "rows"}, args.out)
+    return 1 if report.counts()["failed"] else 0
 
 
 def cmd_model_check(args: argparse.Namespace) -> int:
@@ -483,6 +481,34 @@ def build_parser() -> argparse.ArgumentParser:
     )
     out(rp)
     rp.set_defaults(func=cmd_registry_promote)
+
+    c = sub.add_parser("cloud", help="many scenes on Dask; gs:// or local storage").add_subparsers(
+        dest="cloud_cmd", required=True
+    )
+    cp = c.add_parser("publish-model", help="copy a model to a directory with its version")
+    cp.add_argument("model", help="checkpoint path or models:/ URI (an alias is pinned)")
+    cp.add_argument("--to", required=True, help="directory, e.g. gs://bucket/models/<name>/<n>")
+    out(cp)
+    cp.set_defaults(func=cmd_cloud_publish_model)
+
+    cm = c.add_parser("map", help="map the scenes acquired in a date range, in parallel")
+    cm.add_argument("--from", dest="start", required=True, help="first day, YYYY-MM-DD")
+    cm.add_argument("--to", dest="end", required=True, help="last day (inclusive)")
+    cm.add_argument("--modes", default="SC,SCW")
+    cm.add_argument("--model", required=True, help="directory written by publish-model")
+    cm.add_argument("--out-prefix", required=True, help="where maps/ and runs/ go")
+    cm.add_argument("--workers", type=int, default=1, help="local worker processes")
+    cm.add_argument("--threads", type=int, default=4, help="torch threads per scene")
+    cm.add_argument("--memory-limit", default="auto", help="per worker, e.g. 16GiB")
+    cm.add_argument("--scheduler", help="address of a running Dask scheduler instead")
+    cm.add_argument("--work-dir", default="", help="worker scratch directory")
+    cm.add_argument("--retries", type=int, default=2)
+    cm.add_argument("--limit", type=int, help="only the first N scenes (tests, demos)")
+    cm.add_argument("--run-id", help="default: the start time, UTC")
+    cm.add_argument("--threshold-db", type=float, default=-16.75)
+    cm.add_argument("--config", help="TOML file with IceyeConfig fields")
+    out(cm)
+    cm.set_defaults(func=cmd_cloud_map)
     return p
 
 
