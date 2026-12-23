@@ -1,5 +1,6 @@
 .PHONY: help install lint format typecheck test test-fast test-golden mlflow-ui check clean \
-	images stack-up stack-down stack-smoke airflow-up airflow-down airflow-dags airflow-test airflow-smoke infra-check
+	images stack-up stack-down stack-smoke airflow-up airflow-down airflow-dags airflow-test airflow-smoke infra-check \
+	k8s-up kfp-compile kfp-test kfp-smoke
 
 # Local settings for docker compose (.env, not committed: proxy CA, UIDs) apply to make too.
 -include .env
@@ -18,7 +19,7 @@ export FLOODINTEL_HOST_DATA_DIR ?= $(CURDIR)/data
 export DOCKER_GID ?= $(shell stat -c %g /var/run/docker.sock 2>/dev/null || echo 0)
 
 help:  ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
+	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
 
 install:  ## Create the virtualenv and install all dependency groups
 	uv sync --all-groups
@@ -89,6 +90,19 @@ infra-check:  ## Terraform fmt and validate for infra/gcp (no cloud access neede
 	# the VM startup script as Terraform renders it: escaped dollars undone, registry filled in
 	sed -e 's/\$$\$${/$${/g' -e 's/\$${registry}/us-central1-docker.pkg.dev/g' infra/gcp/startup.sh.tftpl \
 	  | shellcheck --severity=warning --shell=bash -
+
+LOAD ?= kind
+k8s-up:  ## Kubeflow Pipelines + MLflow on the current kubectl cluster (LOAD=kind|k3s|none)
+	scripts/k8s_dev.sh --load $(LOAD)
+
+kfp-compile:  ## Compile the Kubeflow pipeline to pipelines/retrain_promote.yaml
+	uv run --group pipelines python -m pipelines.retrain_promote
+
+kfp-test:  ## Kubeflow pipeline structure tests (needs the pipelines group, not a cluster)
+	uv run --group pipelines --group dev pytest pipelines/tests -q -p no:cacheprovider --no-cov
+
+kfp-smoke:  ## One tiny pipeline run (needs k8s-up and: kubectl -n kubeflow port-forward svc/ml-pipeline 8888:8888)
+	uv run --group pipelines python scripts/kfp_run.py --max-chips 8 --epochs 1 --timeout-min 20
 
 check: lint typecheck test-fast  ## What CI runs on every push
 

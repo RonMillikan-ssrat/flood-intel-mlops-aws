@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  namespace: floodintel
+spec:
+  replicas: 1
+  strategy: {type: Recreate}  # one pod owns the artifact volume
+  selector:
+    matchLabels: {app: mlflow}
+  template:
+    metadata:
+      labels: {app: mlflow}
+    spec:
+      securityContext:
+        fsGroup: 1000  # the image's mlflow user can write the artifact volume
+      containers:
+        - name: mlflow
+          # built locally (make images) and imported into the cluster: scripts/k8s_dev.sh
+          image: floodintel-mlflow:dev
+          imagePullPolicy: Never
+          args:
+            - --backend-store-uri=postgresql://mlflow:$(DB_PASSWORD)@postgres:5432/mlflow
+            - --artifacts-destination=/mlartifacts
+            - --host=0.0.0.0
+            - --port=5000
+            - --workers=2
+            # Host headers accepted (DNS-rebinding guard): in-cluster names, and a port-forward
+            - --allowed-hosts=mlflow.floodintel.svc.cluster.local:5000,mlflow.floodintel:5000,localhost:5000,127.0.0.1:5000
+          env:
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: mlflow-db, key: password}}
+            - {name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION, value: "false"}
+          ports: [{containerPort: 5000}]
+          readinessProbe:
+            httpGet: {path: /health, port: 5000}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 2Gi}
+          volumeMounts:
+            - {name: artifacts, mountPath: /mlartifacts}
+      volumes:
+        - name: artifacts
+          persistentVolumeClaim: {claimName: mlflow-artifacts}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlflow-artifacts
+  namespace: floodintel
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 5Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+  namespace: floodintel
+spec:
+  selector: {app: mlflow}
+  ports: [{port: 5000}]

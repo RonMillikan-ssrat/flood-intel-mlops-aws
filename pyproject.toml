@@ -40,6 +40,10 @@ notebooks = [
     "rasterio>=1.5.2",
     "scikit-image>=0.26.0",
 ]
+pipelines = [
+    "kfp==2.18.3",
+    "kfp-kubernetes==2.18.3",
+]
 
 [build-system]
 requires = ["hatchling>=1.25"]

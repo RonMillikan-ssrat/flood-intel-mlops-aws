@@ -1,5 +1,6 @@
 # Every push and pull request, and called by release.yml before anything is published.
-#   check:  lint, type-check, CLI smoke, fast tests (synthetic data; ADR 0004: CPU torch)
+#   check:  lint, type-check, CLI smoke, fast tests (synthetic data; ADR 0004: CPU torch),
+#           Kubeflow pipeline compile and structure tests (phase 8)
 #   images: build both images (layer cache in GitHub Actions), then the compose stack smoke
 #           test: train -> register -> model check -> promotion gate -> evaluate, ~1 min;
 #           then the DAG tests and one Airflow run of iceye_water_maps (phase 6)
@@ -47,6 +48,9 @@ jobs:
 
       - name: Test
         run: uv run pytest -m "not slow and not network" --cov-report=xml
+
+      - name: Kubeflow pipeline tests (compile + structure; no cluster)
+        run: make kfp-test
 
   infra:
     runs-on: ubuntu-latest

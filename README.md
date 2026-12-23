@@ -42,8 +42,8 @@ measured and monitored in later phases instead of being hidden.
 | 5 | [CI/CD](docs/phases/05-ci-cd.md) | Image builds and stack smoke test in CI, model smoke test as a promotion gate, tagged releases to GHCR | ✅ Done |
 | 6 | [Orchestration](docs/phases/06-orchestration.md) | Airflow DAGs: daily ICEYE water maps with the champion, retraining behind the gate; retries, backfills, idempotent re-runs | ✅ Done |
 | 7 | [Cloud](docs/phases/07-cloud.md) | Terraform on GCP, results in Cloud Storage, many scenes at once with Dask on a self-deleting spot VM | ✅ Done |
-| 8 | Kubeflow | Training pipeline on Kubernetes (kind locally) | ⏳ Next |
-| 9 | Monitoring | Input and prediction drift, alerts, a rollback drill | ⬜ |
+| 8 | [Kubeflow](docs/phases/08-kubeflow.md) | Retrain -> gate -> evaluate as a Kubeflow pipeline on a local Kubernetes cluster, MLflow in the cluster | ✅ Done |
+| 9 | Monitoring | Input and prediction drift, alerts, a rollback drill | ⏳ Next |
 | 10 | Prediction | NOAA National Water Model forecasts → flood likelihood | ⬜ |
 
 Design decisions are recorded as [Architecture Decision Records](docs/adr/).
@@ -108,6 +108,17 @@ itself afterwards (the 41 scan scenes since 2024: 54 min, ~$0.61).
 terraform -chdir=infra/gcp apply -var project_id=PROJECT     # once; see the phase 7 doc
 floodintel cloud publish-model models:/floodintel-unet-vv@champion --to gs://PROJECT-floodintel/models/floodintel-unet-vv/1
 scripts/gcp_job.sh run --from 2024-01-01 --to 2026-12-22      # maps in gs://PROJECT-floodintel/maps/
+```
+
+On Kubernetes (see [phase 8](docs/phases/08-kubeflow.md)): the same retraining as a Kubeflow
+pipeline, each step a pod running the job image.
+
+```bash
+kind create cluster --name floodintel && make k8s-up                  # Kubeflow Pipelines + MLflow
+kubectl -n kubeflow port-forward svc/ml-pipeline 8888:8888 &
+make kfp-smoke                                                         # 1 epoch, 8 chips, ~1.5 min
+uv run --group pipelines python scripts/kfp_run.py --seed 2            # a full retrain
+kubectl -n kubeflow port-forward svc/ml-pipeline-ui 8080:80            # runs, steps, artifacts
 ```
 
 Releases (see [phase 5](docs/phases/05-ci-cd.md)): bump `version` in `pyproject.toml`, then

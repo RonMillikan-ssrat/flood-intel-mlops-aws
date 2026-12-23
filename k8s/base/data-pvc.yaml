@@ -1,0 +1,11 @@
+# Sen1Floods11 (~680 MB), downloaded once and shared by the pipeline's steps (mounted at
+# /work/data). The pipeline runs in the kubeflow namespace (Kubeflow Pipelines single-user mode).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: floodintel-data
+  namespace: kubeflow
+spec:
+  accessModes: [ReadWriteOnce]  # one node; a multi-node cluster needs ReadWriteMany
+  resources:
+    requests: {storage: 3Gi}

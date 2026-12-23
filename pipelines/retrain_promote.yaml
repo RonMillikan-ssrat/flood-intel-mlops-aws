@@ -1,0 +1,400 @@
+# PIPELINE DEFINITION
+# Name: floodintel-retrain-promote
+# Description: Retrain the Sen1Floods11 VV U-Net, register it, promotion gate, evaluate champion
+# Inputs:
+#    epochs: int [Default: 40.0]
+#    max_chips: int [Default: 0.0]
+#    seed: int [Default: 0.0]
+components:
+  comp-condition-1:
+    dag:
+      tasks:
+        evaluate-champion:
+          cachingOptions: {}
+          componentRef:
+            name: comp-evaluate-champion
+          inputs:
+            parameters:
+              max_chips:
+                componentInputParameter: pipelinechannel--max_chips
+              version:
+                componentInputParameter: pipelinechannel--promote-champion
+          taskInfo:
+            name: evaluate-champion
+    inputDefinitions:
+      parameters:
+        pipelinechannel--max_chips:
+          parameterType: NUMBER_INTEGER
+        pipelinechannel--promote-champion:
+          parameterType: STRING
+  comp-download-data:
+    executorLabel: exec-download-data
+    inputDefinitions:
+      parameters:
+        max_chips:
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      artifacts:
+        result:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+  comp-evaluate-champion:
+    executorLabel: exec-evaluate-champion
+    inputDefinitions:
+      parameters:
+        max_chips:
+          parameterType: NUMBER_INTEGER
+        version:
+          parameterType: STRING
+    outputDefinitions:
+      artifacts:
+        result:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+  comp-promote:
+    executorLabel: exec-promote
+    inputDefinitions:
+      parameters:
+        max_chips:
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      artifacts:
+        result:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+      parameters:
+        champion:
+          parameterType: STRING
+  comp-train:
+    executorLabel: exec-train
+    inputDefinitions:
+      parameters:
+        epochs:
+          parameterType: NUMBER_INTEGER
+        max_chips:
+          parameterType: NUMBER_INTEGER
+        seed:
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+        result:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+deploymentSpec:
+  executors:
+    exec-download-data:
+      container:
+        args:
+        - '{{$.inputs.parameters[''max_chips'']}}'
+        - '{{$.outputs.artifacts[''result''].path}}'
+        command:
+        - sh
+        - -c
+        - floodintel data download --max-chips "$0" > "$1"
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow.floodintel.svc.cluster.local:5000
+        image: floodintel:dev
+        resources:
+          cpuRequest: 0.25
+          memoryLimit: 2.147483648
+          memoryRequest: 1.073741824
+          resourceCpuRequest: 250m
+          resourceMemoryLimit: 2Gi
+          resourceMemoryRequest: 1Gi
+    exec-evaluate-champion:
+      container:
+        args:
+        - '{{$.inputs.parameters[''version'']}}'
+        - '{{$.inputs.parameters[''max_chips'']}}'
+        - '{{$.outputs.artifacts[''result''].path}}'
+        command:
+        - sh
+        - -c
+        - floodintel evaluate --track --model "models:/floodintel-unet-vv/$0" --max-chips
+          "$1" --out "$2"
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow.floodintel.svc.cluster.local:5000
+        image: floodintel:dev
+        resources:
+          cpuRequest: 1.0
+          memoryLimit: 6.442450944
+          memoryRequest: 1.073741824
+          resourceCpuRequest: '1'
+          resourceMemoryLimit: 6Gi
+          resourceMemoryRequest: 1Gi
+    exec-promote:
+      container:
+        args:
+        - '{{$.inputs.parameters[''max_chips'']}}'
+        - '{{$.outputs.artifacts[''result''].path}}'
+        - '{{$.outputs.parameters[''champion''].output_file}}'
+        command:
+        - sh
+        - -c
+        - set -e; floodintel registry promote --max-chips "$0" --out "$1"; python
+          -c "import json, os, sys; d = json.load(open(sys.argv[1])); v = d['challenger']
+          if d['promoted'] else d['champion']; os.makedirs(os.path.dirname(sys.argv[2]),
+          exist_ok=True); open(sys.argv[2], 'w').write(v or '')" "$1" "$2"
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow.floodintel.svc.cluster.local:5000
+        image: floodintel:dev
+        resources:
+          cpuRequest: 1.0
+          memoryLimit: 6.442450944
+          memoryRequest: 1.073741824
+          resourceCpuRequest: '1'
+          resourceMemoryLimit: 6Gi
+          resourceMemoryRequest: 1Gi
+    exec-train:
+      container:
+        args:
+        - --seed
+        - '{{$.inputs.parameters[''seed'']}}'
+        - --epochs
+        - '{{$.inputs.parameters[''epochs'']}}'
+        - --max-chips
+        - '{{$.inputs.parameters[''max_chips'']}}'
+        - --model
+        - '{{$.outputs.artifacts[''model''].path}}'
+        - --out
+        - '{{$.outputs.artifacts[''result''].path}}'
+        command:
+        - floodintel
+        - train
+        - --register
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow.floodintel.svc.cluster.local:5000
+        image: floodintel:dev
+        resources:
+          cpuRequest: 2.0
+          memoryLimit: 8.589934592
+          memoryRequest: 1.073741824
+          resourceCpuRequest: '2'
+          resourceMemoryLimit: 8Gi
+          resourceMemoryRequest: 1Gi
+pipelineInfo:
+  description: Retrain the Sen1Floods11 VV U-Net, register it, promotion gate, evaluate
+    champion
+  name: floodintel-retrain-promote
+root:
+  dag:
+    tasks:
+      condition-1:
+        componentRef:
+          name: comp-condition-1
+        dependentTasks:
+        - promote
+        inputs:
+          parameters:
+            pipelinechannel--max_chips:
+              componentInputParameter: max_chips
+            pipelinechannel--promote-champion:
+              taskOutputParameter:
+                outputParameterKey: champion
+                producerTask: promote
+        taskInfo:
+          name: a-champion-exists
+        triggerPolicy:
+          condition: inputs.parameter_values['pipelinechannel--promote-champion']
+            != ''
+      download-data:
+        cachingOptions: {}
+        componentRef:
+          name: comp-download-data
+        inputs:
+          parameters:
+            max_chips:
+              componentInputParameter: max_chips
+        retryPolicy:
+          backoffDuration: 60s
+          backoffFactor: 2.0
+          backoffMaxDuration: 3600s
+          maxRetryCount: 3
+        taskInfo:
+          name: download-data
+      promote:
+        cachingOptions: {}
+        componentRef:
+          name: comp-promote
+        dependentTasks:
+        - train
+        inputs:
+          parameters:
+            max_chips:
+              componentInputParameter: max_chips
+        taskInfo:
+          name: promote
+      train:
+        cachingOptions: {}
+        componentRef:
+          name: comp-train
+        dependentTasks:
+        - download-data
+        inputs:
+          parameters:
+            epochs:
+              componentInputParameter: epochs
+            max_chips:
+              componentInputParameter: max_chips
+            seed:
+              componentInputParameter: seed
+        taskInfo:
+          name: train
+  inputDefinitions:
+    parameters:
+      epochs:
+        defaultValue: 40.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      max_chips:
+        defaultValue: 0.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      seed:
+        defaultValue: 0.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.3
+---
+platforms:
+  kubernetes:
+    deploymentSpec:
+      executors:
+        exec-download-data:
+          configMapAsEnv:
+          - configMapName: floodintel-env
+            configMapNameParameter:
+              runtimeValue:
+                constant: floodintel-env
+            keyToEnv:
+            - configMapKey: HTTPS_PROXY
+              envVar: HTTPS_PROXY
+            - configMapKey: HTTP_PROXY
+              envVar: HTTP_PROXY
+            - configMapKey: NO_PROXY
+              envVar: NO_PROXY
+            - configMapKey: SSL_CERT_FILE
+              envVar: SSL_CERT_FILE
+            - configMapKey: REQUESTS_CA_BUNDLE
+              envVar: REQUESTS_CA_BUNDLE
+            optional: true
+          configMapAsVolume:
+          - configMapName: floodintel-ca
+            configMapNameParameter:
+              runtimeValue:
+                constant: floodintel-ca
+            mountPath: /etc/floodintel-ca
+            optional: true
+          pvcMount:
+          - constant: floodintel-data
+            mountPath: /work/data
+            pvcNameParameter:
+              runtimeValue:
+                constant: floodintel-data
+        exec-evaluate-champion:
+          configMapAsEnv:
+          - configMapName: floodintel-env
+            configMapNameParameter:
+              runtimeValue:
+                constant: floodintel-env
+            keyToEnv:
+            - configMapKey: HTTPS_PROXY
+              envVar: HTTPS_PROXY
+            - configMapKey: HTTP_PROXY
+              envVar: HTTP_PROXY
+            - configMapKey: NO_PROXY
+              envVar: NO_PROXY
+            - configMapKey: SSL_CERT_FILE
+              envVar: SSL_CERT_FILE
+            - configMapKey: REQUESTS_CA_BUNDLE
+              envVar: REQUESTS_CA_BUNDLE
+            optional: true
+          configMapAsVolume:
+          - configMapName: floodintel-ca
+            configMapNameParameter:
+              runtimeValue:
+                constant: floodintel-ca
+            mountPath: /etc/floodintel-ca
+            optional: true
+          pvcMount:
+          - constant: floodintel-data
+            mountPath: /work/data
+            pvcNameParameter:
+              runtimeValue:
+                constant: floodintel-data
+        exec-promote:
+          configMapAsEnv:
+          - configMapName: floodintel-env
+            configMapNameParameter:
+              runtimeValue:
+                constant: floodintel-env
+            keyToEnv:
+            - configMapKey: HTTPS_PROXY
+              envVar: HTTPS_PROXY
+            - configMapKey: HTTP_PROXY
+              envVar: HTTP_PROXY
+            - configMapKey: NO_PROXY
+              envVar: NO_PROXY
+            - configMapKey: SSL_CERT_FILE
+              envVar: SSL_CERT_FILE
+            - configMapKey: REQUESTS_CA_BUNDLE
+              envVar: REQUESTS_CA_BUNDLE
+            optional: true
+          configMapAsVolume:
+          - configMapName: floodintel-ca
+            configMapNameParameter:
+              runtimeValue:
+                constant: floodintel-ca
+            mountPath: /etc/floodintel-ca
+            optional: true
+          pvcMount:
+          - constant: floodintel-data
+            mountPath: /work/data
+            pvcNameParameter:
+              runtimeValue:
+                constant: floodintel-data
+        exec-train:
+          activeDeadlineSeconds: '10800'
+          configMapAsEnv:
+          - configMapName: floodintel-env
+            configMapNameParameter:
+              runtimeValue:
+                constant: floodintel-env
+            keyToEnv:
+            - configMapKey: HTTPS_PROXY
+              envVar: HTTPS_PROXY
+            - configMapKey: HTTP_PROXY
+              envVar: HTTP_PROXY
+            - configMapKey: NO_PROXY
+              envVar: NO_PROXY
+            - configMapKey: SSL_CERT_FILE
+              envVar: SSL_CERT_FILE
+            - configMapKey: REQUESTS_CA_BUNDLE
+              envVar: REQUESTS_CA_BUNDLE
+            optional: true
+          configMapAsVolume:
+          - configMapName: floodintel-ca
+            configMapNameParameter:
+              runtimeValue:
+                constant: floodintel-ca
+            mountPath: /etc/floodintel-ca
+            optional: true
+          pvcMount:
+          - constant: floodintel-data
+            mountPath: /work/data
+            pvcNameParameter:
+              runtimeValue:
+                constant: floodintel-data
