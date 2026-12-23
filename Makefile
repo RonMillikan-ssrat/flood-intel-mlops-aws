@@ -1,6 +1,6 @@
 .PHONY: help install lint format typecheck test test-fast test-golden mlflow-ui check clean \
 	images stack-up stack-down stack-smoke airflow-up airflow-down airflow-dags airflow-test airflow-smoke infra-check \
-	k8s-up kfp-compile kfp-test kfp-smoke monitor-profile monitor-check rollback-drill
+	k8s-up kfp-compile kfp-test kfp-smoke monitor-profile monitor-install monitor-check rollback-drill
 
 # Local settings for docker compose (.env, not committed: proxy CA, UIDs) apply to make too.
 -include .env
@@ -104,14 +104,19 @@ kfp-test:  ## Kubeflow pipeline structure tests (needs the pipelines group, not 
 kfp-smoke:  ## One tiny pipeline run (needs k8s-up and: kubectl -n kubeflow port-forward svc/ml-pipeline 8888:8888)
 	uv run --group pipelines python scripts/kfp_run.py --max-chips 8 --epochs 1 --timeout-min 20
 
-# Monitoring (phase 9). REFERENCE: map summaries the profile describes (dirs, gs:// prefixes,
-# run reports); MAPS: what to check against it.
-PROFILE ?= data/monitoring/profile.json
+# Monitoring (phase 9). PROFILE is versioned in the repository; Airflow's jobs see only data/,
+# so it is also copied to data/monitoring/profile.json. REFERENCE: the map summaries it
+# describes (dirs, gs:// prefixes, run reports); MAPS: what to check against it.
+PROFILE ?= monitoring/profile-backfill1.json
 REFERENCE ?= data/monitoring/backfill1
 MAPS ?= data/maps
 
-monitor-profile:  ## Monitoring profile from REFERENCE (default: the phase 7 backfill's summaries)
+monitor-profile:  ## Rebuild PROFILE from REFERENCE (the phase 7 backfill's summaries); review the diff
 	uv run floodintel monitor profile $(REFERENCE) --name "$(notdir $(REFERENCE))" --out $(PROFILE)
+	$(MAKE) monitor-install
+
+monitor-install:  ## Copy PROFILE to data/monitoring/profile.json, where Airflow's monitor task reads it
+	mkdir -p data/monitoring && cp $(PROFILE) data/monitoring/profile.json
 
 monitor-check:  ## Check MAPS against PROFILE; exit 4 on alerts
 	uv run floodintel monitor check $(MAPS) --profile $(PROFILE)

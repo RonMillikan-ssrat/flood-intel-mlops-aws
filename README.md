@@ -125,7 +125,7 @@ Monitoring (see [phase 9](docs/phases/09-monitoring.md)): map summaries against 
 profile, and rolling back a promotion.
 
 ```bash
-make monitor-profile                                   # once, from the phase 7 backfill
+make monitor-install                                   # the committed reference profile, for Airflow
 make monitor-check MAPS=data/maps                      # or gs://..., or a run's report.json
 floodintel registry rollback --reason "..."            # champion -> the version it replaced
 make rollback-drill                                    # the whole thing on a throwaway registry

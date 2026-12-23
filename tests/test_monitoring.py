@@ -276,3 +276,12 @@ def test_cli_profile_check_exit_codes_and_webhook(tmp_path: Path) -> None:
     no_scenes = write(tmp_path / "airflow/report.json", {"scenes": []})  # a day without any
     assert main(["monitor", "check", no_scenes, "--profile", str(prof), "--out", str(out)]) == 0
     assert json.loads(out.read_text())["scenes"] == 0
+
+
+def test_committed_profile_loads() -> None:
+    """The versioned reference (make monitor-profile) still matches the Profile fields."""
+    path = Path(__file__).parents[1] / "monitoring" / "profile-backfill1.json"
+    p = m.Profile.from_dict(json.loads(path.read_text()))
+    assert p.model_resolved == "models:/floodintel-unet-vv/1"
+    assert (p.scenes, p.mapped) == (41, 29)
+    assert set(p.values) == set(m.FEATURES)

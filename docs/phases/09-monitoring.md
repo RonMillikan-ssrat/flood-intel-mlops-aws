@@ -21,7 +21,8 @@ on Sen1Floods11 at promotion (phase 3); this phase watches what can be seen with
 | `scripts/rollback_drill.py` | Mistaken promotion, then rollback, on a throwaway registry; checks the result |
 | `scripts/gcp_job.sh` | `PROFILE=...` checks the cloud run |
 | `scripts/airflow_smoke.sh` | Also checks the monitor task's result |
-| `Makefile` | `monitor-profile`, `monitor-check`, `rollback-drill` |
+| `monitoring/profile-backfill1.json` | The reference profile, versioned (7.7 KB); a copy is in the bucket at `gs://<project>-floodintel/monitoring/profile.json` |
+| `Makefile` | `monitor-profile` (rebuild it), `monitor-install` (copy for Airflow), `monitor-check`, `rollback-drill` |
 | `tests/test_monitoring.py`, additions to `test_tracking.py`, `test_cloud.py`, `airflow/tests` | 17 + 4 + 3 tests, and the DAG's shape |
 
 ## How it works
@@ -51,7 +52,9 @@ the gate rate only: their medians (up to +13 dB) would swamp everyone else's.
 
 ## The reference
 
-`data/monitoring/profile.json`, from the backfill's 41 summaries (copied from the bucket):
+`monitoring/profile-backfill1.json`, from the backfill's 41 summaries (copied from the bucket).
+It is in the repository so that a rebuilt profile is a reviewed diff, and in the bucket for the
+cloud jobs; the numbers come from ICEYE's open data.
 
 | | |
 |---|---|
@@ -123,24 +126,26 @@ container on a day without scenes and wrote an empty, alert-free report (96 s in
 ## Running it
 
 ```bash
-make monitor-profile                          # REFERENCE=... for other summaries; once
+make monitor-install                          # the committed profile -> data/, for Airflow
+make monitor-profile                          # rebuild it (REFERENCE=...), then review the diff
 make monitor-check MAPS=gs://<bucket>/maps    # or a run's report.json; exit 4 on alerts
 FLOODINTEL_ALERT_WEBHOOK=https://hooks.slack.com/... floodintel monitor check ...
-PROFILE=gs://<bucket>/monitoring/profile.json scripts/gcp_job.sh run --from ... --to ...
+PROFILE=gs://<project>-floodintel/monitoring/profile.json scripts/gcp_job.sh run --from ... --to ...
 floodintel registry rollback --reason "what was seen"    # or --to N
 make rollback-drill
 ```
 
-In Airflow, the `monitor` task reads `data/monitoring/profile.json`; without it the task is
-skipped. Set `FLOODINTEL_ALERT_WEBHOOK` for the Airflow services to get alerts in a chat.
+In Airflow, the `monitor` task reads `data/monitoring/profile.json` (`make monitor-install`);
+without it the task is skipped. After a rebuild, upload it to the bucket as well:
+`gcloud storage cp monitoring/profile-backfill1.json gs://<project>-floodintel/monitoring/profile.json`. Set `FLOODINTEL_ALERT_WEBHOOK` for the Airflow services to get alerts in a chat.
 
 ## Not done here
 
 - **Canaries on a schedule.** The canary check compares whatever reference scenes are mapped
   again; nothing maps them again on its own yet. A monthly cloud run over the backfill's dates
   (cents of spot VM time) would do it, and so would a canary step before promotion.
-- **The profile in the bucket**, and a release image with these commands (`gcp_job.sh` passes
-  `--profile` only when `PROFILE` is set, because the v0.2.0 image does not know it).
+- **A release image with these commands** (`gcp_job.sh` passes `--profile` only when `PROFILE`
+  is set, because the v0.2.0 image does not know it).
 - **The gate rejections.** 12 of 41 reference scenes failed the gate; if the gate changes, the
   profile's pass rate must be rebuilt with it.
 - **Anything with labels:** no ground truth for ICEYE scenes exists here.
