@@ -42,5 +42,12 @@ nothing when nothing runs, and a mistake (a hung job, a forgotten VM) must have 
   bucket is the reliable sign of progress.
 - Roles are outside Terraform: `terraform destroy` leaves the IAM bindings and the custom role,
   which the owner removes by hand. Changing the zone means re-running the grant script.
-- The job image is pushed by hand (`docker push` to Artifact Registry) for now; release builds
-  push only to GHCR. Pushing to both is a later change.
+- Release images reach Artifact Registry without a stored key: the release workflow exchanges
+  its GitHub OIDC token for a short-lived token of `floodintel-release` (Workload Identity
+  Federation), accepted only for this repository's numeric id, its `release.yml` and `v*` tags.
+  That account may only write to the `floodintel` image repository. The pool, the provider and
+  both grants are made by the owner (`infra/gcp/grant_release_push.sh`). The job image is built
+  once and pushed to GHCR and Artifact Registry with one digest; `gcp_job.sh` runs the release
+  of the checkout's version by default.
+- Artifact Registry's cleanup deletes only *untagged* images older than 30 days (beyond the 5
+  most recent), so release images are never removed.

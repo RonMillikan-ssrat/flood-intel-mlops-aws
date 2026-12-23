@@ -19,6 +19,8 @@ cents a run and nothing when idle, and the same maps as running locally. Decisio
 | `infra/gcp/startup.sh.tftpl` | The job VM's startup script: pull the image, run the job, write `vm.json`, delete the VM |
 | `infra/gcp/grant_job_roles.sh` | The job account's roles, run once by a project owner |
 | `scripts/gcp_job.sh` | `run` (create a job VM and follow it), `watch`, `report` |
+| `infra/gcp/grant_release_push.sh` | Lets the release workflow push the job image to Artifact Registry with no stored key (Workload Identity Federation), run once by a project owner |
+| `.github/workflows/release.yml` | Also pushes the job image to Artifact Registry, same digest as GHCR |
 | `pyproject.toml` | `dask[distributed]`, `google-cloud-storage` |
 
 ## How it fits together
@@ -143,15 +145,19 @@ terraform -chdir=infra/gcp init -backend-config=bucket=PROJECT-tfstate
 terraform -chdir=infra/gcp apply -var project_id=PROJECT
 bash infra/gcp/grant_job_roles.sh PROJECT            # as a project OWNER (e.g. Cloud Shell)
 
-# per image / model version
-docker tag floodintel:dev us-central1-docker.pkg.dev/PROJECT/floodintel/floodintel:TAG
-docker push us-central1-docker.pkg.dev/PROJECT/floodintel/floodintel:TAG
+bash infra/gcp/grant_release_push.sh PROJECT         # as OWNER: releases push to Artifact Registry
+
+# per release: push a tag vX.Y.Z (phase 5); the job image lands in GHCR and Artifact Registry.
+# Between releases, an image of the working tree can be pushed by hand:
+#   docker tag floodintel:dev us-central1-docker.pkg.dev/PROJECT/floodintel/floodintel:TAG
+#   docker push us-central1-docker.pkg.dev/PROJECT/floodintel/floodintel:TAG   (then IMAGE=… below)
+
+# per model version
 floodintel cloud publish-model models:/floodintel-unet-vv@champion \
     --to gs://PROJECT-floodintel/models/floodintel-unet-vv/1
 
 # per job
-IMAGE=us-central1-docker.pkg.dev/PROJECT/floodintel/floodintel:TAG \
-    scripts/gcp_job.sh run --from 2026-08-01 --to 2026-09-30
+scripts/gcp_job.sh run --from 2026-08-01 --to 2026-09-30   # image: the release of this checkout's version
 scripts/gcp_job.sh report RUN_ID
 
 # the same job on this machine, results in a local folder
@@ -165,8 +171,6 @@ flood-intel-mlops-floodintel** the results; **Billing → Reports** the cost.
 
 ## Not done here
 
-- **The image is pushed by hand.** Releases push to GHCR only; the job runs the image in Artifact
-  Registry. Pushing release images to both is a small workflow change.
 - **No CI for `infra/`.** `terraform fmt -check` and `validate` were run by hand; CI does not have
   Terraform yet.
 - **One machine.** The vCPU quota (32 across all regions) allows one job VM; `--scheduler` points

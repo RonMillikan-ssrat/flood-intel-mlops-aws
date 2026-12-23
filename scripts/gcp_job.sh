@@ -11,7 +11,7 @@
 # follows it (Ctrl-C stops following, not the job).
 #
 # Settings: PROJECT (default: gcloud's project), ZONE (us-central1-a), IMAGE
-# (<region>-docker.pkg.dev/<project>/floodintel/floodintel:<git short sha>), MODEL
+# (<region>-docker.pkg.dev/<project>/floodintel/floodintel:<pyproject version>, a release image), MODEL
 # (gs://<project>-floodintel/models/floodintel-unet-vv/1).
 set -euo pipefail
 
@@ -19,7 +19,9 @@ PROJECT=${PROJECT:-$(gcloud config get-value project 2>/dev/null)}
 ZONE=${ZONE:-us-central1-a}
 REGION=${ZONE%-*}
 BUCKET="gs://${PROJECT}-floodintel"
-IMAGE=${IMAGE:-${REGION}-docker.pkg.dev/${PROJECT}/floodintel/floodintel:$(git rev-parse --short HEAD)}
+# default: the release image of this checkout's version (pushed by the release workflow)
+VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+IMAGE=${IMAGE:-${REGION}-docker.pkg.dev/${PROJECT}/floodintel/floodintel:${VERSION}}
 MODEL=${MODEL:-${BUCKET}/models/floodintel-unet-vv/1}
 
 die() { echo "gcp_job: $*" >&2; exit 2; }

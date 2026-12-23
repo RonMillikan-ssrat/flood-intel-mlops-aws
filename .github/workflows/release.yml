@@ -2,7 +2,8 @@
 #   1. ci.yml in full (checks, image builds, stack smoke test) on the tagged commit
 #   2. both images built again from the same layer cache and pushed to GHCR as
 #      ghcr.io/<owner>/flood-intel-mlops/{floodintel,floodintel-mlflow}:{X.Y.Z,sha-<short>},
-#      with an SBOM and build provenance attached
+#      with an SBOM and build provenance attached; the job image also goes to Artifact Registry
+#      (us-central1-docker.pkg.dev/<project>/floodintel/floodintel, same digest) for cloud jobs
 #   3. a GitHub release with generated notes and the image digests (an existing release for
 #      the tag, e.g. one made by hand, gets the digests added instead)
 # Models are not part of a release: they live in the registry (ADR 0005, 0006).
@@ -14,6 +15,14 @@ on:
 
 permissions:
   contents: read
+
+# Artifact Registry, for cloud jobs (phase 7, ADR 0009). Not secrets: who may use the provider
+# is decided on Google's side (infra/gcp/grant_release_push.sh). Forks skip the push.
+env:
+  GCP_PROJECT: flood-intel-mlops
+  GCP_REGION: us-central1
+  GCP_WIF_PROVIDER: projects/334968963587/locations/global/workloadIdentityPools/github/providers/github-actions
+  GCP_RELEASE_SA: floodintel-release@flood-intel-mlops.iam.gserviceaccount.com
 
 jobs:
   version:
@@ -43,6 +52,7 @@ jobs:
     permissions:
       contents: write  # the GitHub release
       packages: write  # GHCR
+      id-token: write  # a GitHub OIDC token, exchanged for a short-lived Google token
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -56,13 +66,37 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Google sign-in (Workload Identity Federation)
+        id: gcp
+        if: github.repository == 'RonMillikan-ssrat/flood-intel-mlops'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_RELEASE_SA }}
+          token_format: access_token
+          access_token_lifetime: 1800s
+
+      - uses: docker/login-action@v3
+        if: steps.gcp.outcome == 'success'
+        with:
+          registry: ${{ env.GCP_REGION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.gcp.outputs.access_token }}
+
       - name: Image names (GHCR needs lower case)
         id: names
+        env:
+          TO_GCP: ${{ steps.gcp.outcome == 'success' }}
         run: |
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
           short="${GITHUB_SHA::7}"
+          ar=""
+          if [ "$TO_GCP" = true ]; then
+            ar="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/floodintel/floodintel"
+            ar=",$ar:$VERSION,$ar:sha-$short"
+          fi
           {
-            echo "floodintel=$prefix/floodintel:$VERSION,$prefix/floodintel:sha-$short"
+            echo "floodintel=$prefix/floodintel:$VERSION,$prefix/floodintel:sha-$short$ar"
             echo "mlflow=$prefix/floodintel-mlflow:$VERSION,$prefix/floodintel-mlflow:sha-$short"
             echo "prefix=$prefix/"
           } >> "$GITHUB_OUTPUT"
@@ -101,7 +135,12 @@ jobs:
           PREFIX: ${{ steps.names.outputs.prefix }}
           FLOODINTEL_DIGEST: ${{ steps.floodintel.outputs.digest }}
           MLFLOW_DIGEST: ${{ steps.mlflow.outputs.digest }}
+          TO_GCP: ${{ steps.gcp.outcome == 'success' }}
         run: |
+          ar_row=""
+          if [ "$TO_GCP" = true ]; then
+            ar_row="| \`${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/floodintel/floodintel:${VERSION}\` (cloud jobs) | \`${FLOODINTEL_DIGEST}\` |"
+          fi
           cat > notes.md <<NOTES
           ## Images
 
@@ -109,6 +148,7 @@ jobs:
           |---|---|
           | \`${PREFIX}floodintel:${VERSION}\` | \`${FLOODINTEL_DIGEST}\` |
           | \`${PREFIX}floodintel-mlflow:${VERSION}\` | \`${MLFLOW_DIGEST}\` |
+          ${ar_row}
 
           Run the stack from these images:
 

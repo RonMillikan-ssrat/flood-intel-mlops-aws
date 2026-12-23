@@ -111,5 +111,5 @@ scripts/gcp_job.sh run --from 2024-01-01 --to 2026-12-22      # maps in gs://PRO
 ```
 
 Releases (see [phase 5](docs/phases/05-ci-cd.md)): bump `version` in `pyproject.toml`, then
-push a tag `v<version>`. CI reruns in full, both images go to GHCR, and a GitHub release lists
+push a tag `v<version>`. CI reruns in full, both images go to GHCR (the job image also to Artifact Registry, for cloud jobs), and a GitHub release lists
 their digests.

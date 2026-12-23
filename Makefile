@@ -85,7 +85,7 @@ infra-check:  ## Terraform fmt and validate for infra/gcp (no cloud access neede
 	for d in infra/gcp/bootstrap infra/gcp; do \
 	  TF_DATA_DIR=.terraform-validate $(TERRAFORM) -chdir=$$d init -backend=false -input=false >/dev/null && \
 	  TF_DATA_DIR=.terraform-validate $(TERRAFORM) -chdir=$$d validate || exit 1; done
-	bash -n scripts/gcp_job.sh infra/gcp/grant_job_roles.sh
+	for f in scripts/gcp_job.sh infra/gcp/grant_*.sh; do bash -n $$f || exit 1; done
 
 check: lint typecheck test-fast  ## What CI runs on every push
 

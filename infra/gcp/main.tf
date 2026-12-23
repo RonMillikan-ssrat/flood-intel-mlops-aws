@@ -20,8 +20,10 @@ resource "google_project_service" "apis" {
     "artifactregistry.googleapis.com",
     "compute.googleapis.com",
     "iam.googleapis.com",
+    "iamcredentials.googleapis.com", # release workflow: short-lived tokens for its account
     "logging.googleapis.com",
     "storage.googleapis.com",
+    "sts.googleapis.com", # release workflow: GitHub token -> Google token
   ])
   service            = each.value
   disable_on_destroy = false # other things in the project may use them
@@ -57,6 +59,7 @@ resource "google_artifact_registry_repository" "images" {
     id     = "delete-old"
     action = "DELETE"
     condition {
+      tag_state  = "UNTAGGED" # release images (tagged X.Y.Z, sha-…) are never deleted
       older_than = "2592000s" # 30 days, unless among the 5 most recent
     }
   }
@@ -69,6 +72,13 @@ resource "google_service_account" "job" {
   account_id   = "floodintel-job"
   display_name = "floodintel cloud mapping jobs"
   description  = "Job VMs. Roles are granted by infra/gcp/grant_job_roles.sh (owner)."
+  depends_on   = [google_project_service.apis]
+}
+
+resource "google_service_account" "release" {
+  account_id   = "floodintel-release"
+  display_name = "floodintel release workflow"
+  description  = "GitHub release workflow pushes images. Access: infra/gcp/grant_release_push.sh (owner)."
   depends_on   = [google_project_service.apis]
 }
 
