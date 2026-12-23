@@ -1,6 +1,6 @@
 [project]
 name = "floodintel"
-version = "0.2.0"
+version = "0.3.0"
 description = "Flood mapping from SAR and flood prediction from hydrologic forecasts, taken from scientist notebooks to production."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
