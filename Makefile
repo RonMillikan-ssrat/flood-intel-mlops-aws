@@ -1,6 +1,6 @@
 .PHONY: help install lint format typecheck test test-fast test-golden mlflow-ui check clean \
 	images stack-up stack-down stack-smoke airflow-up airflow-down airflow-dags airflow-test airflow-smoke infra-check \
-	k8s-up kfp-compile kfp-test kfp-smoke monitor-profile monitor-install monitor-check rollback-drill
+	k8s-up kfp-compile kfp-test kfp-smoke monitor-profile monitor-install monitor-check rollback-drill guide
 
 # Local settings for docker compose (.env, not committed: proxy CA, UIDs) apply to make too.
 -include .env
@@ -130,3 +130,6 @@ check: lint typecheck test-fast  ## What CI runs on every push
 clean:  ## Remove caches and build outputs
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov build dist
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
+
+guide:  ## Rebuild docs/flood-intel-mlops-explained.pdf (the project in plain language)
+	uv run --with reportlab==5.2.0 python scripts/make_guide.py docs/flood-intel-mlops-explained.pdf

@@ -8,6 +8,10 @@ containers, CI/CD, orchestration, cloud processing, monitoring and, finally, flo
 from hydrologic forecasts. Each phase is a separate, documented step, so the history shows
 *why* each piece was added, not only what it is.
 
+New to the project? [The project in plain language](docs/flood-intel-mlops-explained.pdf) (PDF,
+9 pages) explains every part, how the parts fit together and where each one lives, without
+assuming any background.
+
 ## The science problem
 
 1. **Flood mapping (observed):** given a synthetic aperture radar (SAR) image, mark which pixels are
