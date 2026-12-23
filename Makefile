@@ -79,13 +79,16 @@ airflow-dags:  ## DAG import errors (none expected) and the DAG list
 	docker compose --profile airflow exec -T airflow-scheduler airflow dags list
 
 TERRAFORM ?= terraform
-infra-check:  ## Terraform fmt and validate for infra/gcp (no cloud access needed), shell syntax of the job scripts
+infra-check:  ## Terraform fmt and validate for infra/gcp (no cloud access needed), shellcheck of the job scripts
 	$(TERRAFORM) fmt -recursive -check infra/gcp
 	# own data dir: never touches the real backend configuration in .terraform/
 	for d in infra/gcp/bootstrap infra/gcp; do \
 	  TF_DATA_DIR=.terraform-validate $(TERRAFORM) -chdir=$$d init -backend=false -input=false >/dev/null && \
 	  TF_DATA_DIR=.terraform-validate $(TERRAFORM) -chdir=$$d validate || exit 1; done
-	for f in scripts/gcp_job.sh infra/gcp/grant_*.sh; do bash -n $$f || exit 1; done
+	shellcheck --severity=warning scripts/gcp_job.sh infra/gcp/grant_*.sh
+	# the VM startup script as Terraform renders it: escaped dollars undone, registry filled in
+	sed -e 's/\$$\$${/$${/g' -e 's/\$${registry}/us-central1-docker.pkg.dev/g' infra/gcp/startup.sh.tftpl \
+	  | shellcheck --severity=warning --shell=bash -
 
 check: lint typecheck test-fast  ## What CI runs on every push
 

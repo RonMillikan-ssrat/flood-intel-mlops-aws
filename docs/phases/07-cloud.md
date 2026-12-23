@@ -169,10 +169,16 @@ In the Console: **Compute Engine → VM instances** shows a job's VM while it ru
 Explorer** with `logName:"cos_containers"` its output (in batches); **Cloud Storage →
 flood-intel-mlops-floodintel** the results; **Billing → Reports** the cost.
 
+## CI
+
+A job `infra` in `ci.yml` runs `make infra-check` on every push: `terraform fmt -check` and
+`validate` for both configurations (no credentials; providers come from the public registry), and
+shellcheck at warning level for `gcp_job.sh`, the grant scripts, and the VM startup script as
+Terraform renders it. Nothing is planned or applied from CI: changes to the real project are made
+by hand, after reading the plan.
+
 ## Not done here
 
-- **No CI for `infra/`.** `terraform fmt -check` and `validate` were run by hand; CI does not have
-  Terraform yet.
 - **One machine.** The vCPU quota (32 across all regions) allows one job VM; `--scheduler` points
   `cloud map` at a multi-machine Dask cluster when that changes.
 - **Airflow does not start cloud jobs.** The phase 6 DAGs still map locally; a DAG task that runs

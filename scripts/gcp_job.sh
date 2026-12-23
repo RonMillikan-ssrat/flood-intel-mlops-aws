@@ -44,7 +44,7 @@ cmd_run() {
       *) die "unknown option $1" ;;
     esac
   done
-  [ -n "$from" ] && [ -n "$to" ] || die "--from and --to are required"
+  if [ -z "$from" ] || [ -z "$to" ]; then die "--from and --to are required"; fi
   local tpl name args
   tpl=$(template); [ -n "$tpl" ] || die "no floodintel-job instance template: terraform apply first"
   name=$(vm_name "$run_id")

@@ -3,6 +3,8 @@
 #   images: build both images (layer cache in GitHub Actions), then the compose stack smoke
 #           test: train -> register -> model check -> promotion gate -> evaluate, ~1 min;
 #           then the DAG tests and one Airflow run of iceye_water_maps (phase 6)
+#   infra:  Terraform fmt + validate for infra/gcp and shellcheck of the cloud job scripts
+#           (phase 7); no cloud credentials, nothing is planned or applied
 # Golden tests against the real dataset (`make test-golden`) download ~677 MB and are not run here.
 name: ci
 
@@ -45,6 +47,23 @@ jobs:
 
       - name: Test
         run: uv run pytest -m "not slow and not network" --cov-report=xml
+
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3  # the version infra/gcp was written and applied with
+          terraform_wrapper: false
+
+      - name: Terraform and shell checks
+        env:
+          CHECKPOINT_DISABLE: "1"
+        run: |
+          shellcheck --version | head -2
+          make infra-check
 
   images:
     runs-on: ubuntu-latest
