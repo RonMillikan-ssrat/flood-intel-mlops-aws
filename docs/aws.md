@@ -106,6 +106,10 @@ when its job ends or after 4 hours, whichever is first.
 | Running instances | EC2 → Instances, filter `tag:app = floodintel` (normally none) |
 | Cost | Billing → Cost Explorer, grouped by service |
 
+The report also says how much of the known permanent water each map found and how much dry
+land it marked, per scene and pooled ([accuracy.md](accuracy.md)). A run over dates that are
+already mapped adds the scores to the existing maps without mapping them again.
+
 ## The status page
 
 Every `aws_job.sh run` passes `--status s3://floodintel-status-<account>` (set `STATUS=` to

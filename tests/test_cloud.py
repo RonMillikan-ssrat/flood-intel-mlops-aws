@@ -316,3 +316,53 @@ def test_s3_errors_other_than_not_found_are_raised(
     monkeypatch.setattr(storage._client(), "head_object", refused)
     with pytest.raises(ClientError):
         storage.exists("s3://b/secret.json")
+
+
+def test_maps_are_scored_and_a_rerun_adds_missing_scores(
+    s3: dict[str, bytes],
+    tiny_model: str,
+    client: Client,
+    scenes: tuple[list[dict[str, str]], list[str]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from floodintel import accuracy
+
+    refs, fetched = scenes
+    cloud.publish_model(tiny_model, "s3://b/models/m/3", "models:/m/3")
+    job = cloud.Job(
+        model="s3://b/models/m/3", out="s3://b", torch_threads=1, work_dir=str(tmp_path)
+    )
+    unscored = cloud.run(refs, job, client, run_id="r0")
+    assert "accuracy" not in unscored.to_dict()
+
+    down = {"version": accuracy.VERSION, "error": "OSError: down"}
+    km2 = {"tp": 1.0, "fp": 0.0, "fn": 3.0, "tn": 4.0, "not_scored": 0.0}
+    method = {**accuracy.scores(km2), "km2": km2}
+    good = {"version": accuracy.VERSION, "unet": method, "threshold": method}
+    answers = [down, good]
+    scored: list[bool] = []
+
+    def try_score_map(tif: str | Path) -> dict[str, object]:
+        scored.append(Path(tif).exists())
+        return answers[len(scored) - 1]
+
+    monkeypatch.setattr(accuracy, "try_score_map", try_score_map)
+    job = replace(job, accuracy=True)
+    reports = [cloud.run(refs, job, client, run_id=f"r{i}").to_dict() for i in (1, 2, 3)]
+    # the map from r0 is scored without mapping it again; a failed score is tried again, a
+    # finished one is kept; the scene the gate rejected has no map to score
+    assert scored == [True, True]
+    assert sorted(fetched) == ["ICEYE_BAD", "ICEYE_GOOD"]
+    assert "accuracy" not in reports[0]
+    assert reports[0]["counts"] == {"mapped": 0, "reused": 1, "gate_failed": 1, "failed": 0}
+    assert reports[1]["accuracy"]["unet"]["recall"] == 0.25
+    assert reports[2]["accuracy"] == reports[1]["accuracy"]
+    assert json.loads(s3["b/maps/ICEYE_GOOD/water_m-v3.json"])["accuracy"] == good
+
+    # a new map is scored in the same task
+    answers.append(good)
+    other = replace(job, out="s3://b2")
+    assert cloud.run(refs[:1], other, client).to_dict()["accuracy"]["scenes"] == 1

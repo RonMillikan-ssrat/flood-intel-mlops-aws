@@ -126,6 +126,21 @@ import json, sys
 r = json.load(sys.stdin)
 print("run {run_id}: {scenes_total} scenes, {workers} workers, {seconds} s, model {model_resolved}".format(**r))
 print("counts:", r["counts"])
+
+
+def score(a):  # known permanent water found, dry land marked as water (floodintel.accuracy)
+    if not a:
+        return ""
+    if "error" in a:
+        return "  not scored: " + a["error"]
+    pct = lambda x: "-" if x is None else "{:.2f}%".format(100 * x)
+    u = a["unet"]
+    return "  found {} of known water, marked {} of dry land".format(
+        pct(u["recall"]), pct(u["false_water_rate"]))
+
+
+if r.get("accuracy"):
+    print("accuracy, {} scenes:{}".format(r["accuracy"]["scenes"], score(r["accuracy"])))
 for row in r["rows"]:
     if "error" in row:
         status, extra = "failed", row["error"]
@@ -135,6 +150,7 @@ for row in r["rows"]:
         status = "reused" if row.get("reused") else "mapped"
         extra = "unet {:.3f}%  threshold {:.3f}%  {} s".format(
             100 * row["water_frac_unet"], 100 * row["water_frac_threshold"], row.get("total_s", "-"))
+        extra += score(row.get("accuracy"))
     print("  {:<12}  {:<11} {}".format(row["scene"][:12], status, extra))
 EOF
 )"

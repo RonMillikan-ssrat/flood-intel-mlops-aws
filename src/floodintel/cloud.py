@@ -46,6 +46,7 @@ class Job:
     threshold_db: float = -16.75
     torch_threads: int = 4
     work_dir: str = ""  # worker scratch space; "" = the system temp dir
+    accuracy: bool = False  # score each map against public water maps (floodintel.accuracy)
 
 
 # ----------------------------------------------------------------- models
@@ -111,6 +112,7 @@ def map_one(ref: dict[str, str], job: Job, resolved: str) -> dict[str, Any]:
     """The Dask task: map one scene unless it is already mapped with the same inputs."""
     import torch
 
+    from floodintel.accuracy import try_score_map
     from floodintel.iceye_catalog import download_grd
     from floodintel.mapping import map_scene, same_inputs
 
@@ -119,7 +121,7 @@ def map_one(ref: dict[str, str], job: Job, resolved: str) -> dict[str, Any]:
     if storage.exists(summary_uri):
         previous = json.loads(storage.read_text(summary_uri))
         if same_inputs(previous, resolved, job.cfg):
-            return {"scene": scene, **previous, "reused": True}
+            return {"scene": scene, **_with_accuracy(previous, summary_uri, job), "reused": True}
     t0 = time.perf_counter()
     torch.set_num_threads(job.torch_threads)
     scratch = Path(tempfile.mkdtemp(prefix=f"{scene}-", dir=job.work_dir or None))
@@ -142,11 +144,27 @@ def map_one(ref: dict[str, str], job: Job, resolved: str) -> dict[str, Any]:
         if summary["mapped"]:
             storage.upload(local_tif, tif)
             summary["output"] = tif
+            if job.accuracy:
+                summary["accuracy"] = try_score_map(local_tif)
         storage.write_text(summary_uri, json.dumps(summary, indent=2, default=float) + "\n")
         timing = {"download_s": round(t_download, 1), "total_s": round(time.perf_counter() - t0, 1)}
         return {"scene": scene, **summary, **timing}
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _with_accuracy(summary: dict[str, Any], uri: str, job: Job) -> dict[str, Any]:
+    """An earlier map's summary, scored now if it has no current scores (it was made before
+    there were any, their definition changed, or a public map could not be read)."""
+    from floodintel.accuracy import is_current, try_score_map
+
+    if not (job.accuracy and summary.get("mapped")) or is_current(summary.get("accuracy")):
+        return summary
+    with tempfile.TemporaryDirectory(prefix="accuracy-", dir=job.work_dir or None) as tmp:
+        tif = storage.download(str(summary["output"]), Path(tmp, "map.tif"))
+        summary = {**summary, "accuracy": try_score_map(tif)}
+    storage.write_text(uri, json.dumps(summary, indent=2, default=float) + "\n")
+    return summary
 
 
 def status_of(row: dict[str, Any]) -> str:
@@ -176,7 +194,12 @@ class Report:
         return {s: c.get(s, 0) for s in STATUSES}
 
     def to_dict(self) -> dict[str, Any]:
-        return {**asdict(self), "counts": self.counts()}
+        """With the counts and, if any scene was scored, `accuracy` pooled over the scenes."""
+        from floodintel.accuracy import pool
+
+        d = {**asdict(self), "counts": self.counts()}
+        pooled = pool(r.get("accuracy") for r in self.rows)
+        return d if pooled is None else {**d, "accuracy": pooled}
 
 
 def run(

@@ -10,6 +10,8 @@ promotion. Decisions: [ADR 0011](../adr/0011-monitoring-and-rollback.md).
 
 There are no labels for ICEYE scenes, so nothing here measures accuracy. Accuracy is measured
 on Sen1Floods11 at promotion (phase 3); this phase watches what can be seen without labels.
+(Since then, cloud runs also score each map against public maps of *permanent* water:
+[accuracy of the maps](../accuracy.md).)
 
 ## What was added
 

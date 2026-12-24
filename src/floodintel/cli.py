@@ -12,6 +12,7 @@
     floodintel model check --model F    smoke test: contract and behaviour, no dataset
     floodintel cloud publish-model M    copy a model, with its registry version, to s3:// or a dir
     floodintel cloud map --from --to    map a date range's scenes in parallel on Dask
+    floodintel accuracy MAP...          score water maps against public maps of permanent water
     floodintel registry promote         challenger -> champion if it passes the model check
                                         and is clearly better
     floodintel registry rollback        champion -> the version it replaced (or --to N)
@@ -282,6 +283,7 @@ def cmd_cloud_map(args: argparse.Namespace) -> int:
         threshold_db=args.threshold_db,
         torch_threads=args.threads,
         work_dir=args.work_dir,
+        accuracy=not args.no_accuracy,
     )
     from contextlib import nullcontext
 
@@ -348,6 +350,22 @@ def _publish_status(out_prefix: str, run_id: str, to: str) -> dict[str, Any]:
     except Exception as e:
         log.error("could not publish the status page to %s: %s", to, e)
         return {"to": to, "error": str(e)}
+
+
+def cmd_accuracy(args: argparse.Namespace) -> int:
+    import tempfile
+
+    from floodintel import accuracy, storage
+
+    scenes: dict[str, Any] = {}
+    for uri in args.maps:
+        with tempfile.TemporaryDirectory(prefix="floodintel-accuracy-") as tmp:
+            remote = storage.is_remote(uri)
+            tif = storage.download(uri, Path(tmp, "map.tif")) if remote else Path(uri)
+            scenes[uri] = accuracy.score_map(tif)
+        log.info("%s: scored", uri)
+    _emit({"scenes": scenes, "pooled": accuracy.pool(scenes.values())}, args.out)
+    return 0
 
 
 def cmd_status_publish(args: argparse.Namespace) -> int:
@@ -647,6 +665,13 @@ def build_parser() -> argparse.ArgumentParser:
     out(sp)
     sp.set_defaults(func=cmd_status_publish)
 
+    ac = sub.add_parser(
+        "accuracy", help="score water maps against public maps of permanent water (downloads them)"
+    )
+    ac.add_argument("maps", nargs="+", help="water-map GeoTIFFs (local or s3://)")
+    out(ac)
+    ac.set_defaults(func=cmd_accuracy)
+
     c = sub.add_parser("cloud", help="many scenes on Dask; s3:// or local storage").add_subparsers(
         dest="cloud_cmd", required=True
     )
@@ -673,6 +698,11 @@ def build_parser() -> argparse.ArgumentParser:
     cm.add_argument("--threshold-db", type=float, default=-16.75)
     cm.add_argument(
         "--status", help="also publish the status page here (e.g. s3://<public bucket>)"
+    )
+    cm.add_argument(
+        "--no-accuracy",
+        action="store_true",
+        help="do not score the maps against public maps of permanent water",
     )
     cm.add_argument("--config", help="TOML file with IceyeConfig fields")
     cm.add_argument(
