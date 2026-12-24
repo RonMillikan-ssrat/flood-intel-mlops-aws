@@ -30,11 +30,26 @@ for the default `m7i.8xlarge`; request an increase there, or use a smaller type
 
 ## 2. Infrastructure (`floodintel-claude`)
 
+The state bucket `floodintel-tfstate-<account>` holds the state of both configurations:
+`bootstrap/terraform.tfstate` (the bucket itself) and `floodintel/terraform.tfstate`
+(everything else). It already exists in this project's account, so from any fresh copy:
+
 ```bash
-terraform -chdir=infra/aws/bootstrap init && terraform -chdir=infra/aws/bootstrap apply
-# -> state_bucket = "floodintel-tfstate-<account>"
+terraform -chdir=infra/aws/bootstrap init -backend-config=bucket=floodintel-tfstate-<account>
+terraform -chdir=infra/aws/bootstrap plan    # "No changes": do not create the bucket again
 terraform -chdir=infra/aws init -backend-config=bucket=floodintel-tfstate-<account>
 terraform -chdir=infra/aws apply
+```
+
+**Only in a new account**, where the bucket does not exist yet, create it first with local
+state, then move that state into it:
+
+```bash
+printf 'terraform {\n  backend "local" {}\n}\n' > infra/aws/bootstrap/backend_override.tf
+terraform -chdir=infra/aws/bootstrap init && terraform -chdir=infra/aws/bootstrap apply
+rm infra/aws/bootstrap/backend_override.tf
+terraform -chdir=infra/aws/bootstrap init -migrate-state \
+  -backend-config=bucket=floodintel-tfstate-<account>
 ```
 
 `apply` creates, for about nothing a month while no job runs: the data bucket
@@ -125,5 +140,6 @@ floodintel status publish s3://floodintel-$ACCOUNT/runs/<id> --to s3://floodinte
 
 `terraform -chdir=infra/aws destroy` removes everything but the data bucket while it holds
 objects (on purpose; empty it first to remove it too). The roles go with
-`aws iam delete-role-policy` / `delete-role` in CloudShell, the state bucket with
-`terraform -chdir=infra/aws/bootstrap destroy`.
+`aws iam delete-role-policy` / `delete-role` in CloudShell. The state bucket goes last, by hand
+in the S3 console (Empty, then Delete): it holds its own state, so
+`terraform -chdir=infra/aws/bootstrap destroy` cannot remove it.
