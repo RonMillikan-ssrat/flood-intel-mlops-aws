@@ -4,12 +4,17 @@
 # credentials of the role floodintel-release, but only for a run of this repository on a
 # version tag. Run once by the account owner, e.g. in AWS CloudShell, after `terraform apply`:
 #
-#   bash grant_release_push.sh [OWNER/REPO]   # default RonMillikan-ssrat/flood-intel-mlops-aws
+#   bash grant_release_push.sh [OWNER@OWNER-ID/REPO@REPO-ID]   # default: this repository
+#
+# The IDs are part of the name GitHub puts in the token for repositories created after
+# 2026-07-15 (older ones: OWNER/REPO, unless opted in). They must match, or AWS refuses the
+# release workflow's sign-in. To look them up: gh api repos/OWNER/REPO --jq '.owner.id, .id'
+# https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims
 #
 # Re-running is harmless.
 set -euo pipefail
 
-REPO=${1:-RonMillikan-ssrat/flood-intel-mlops-aws}
+REPO=${1:-RonMillikan-ssrat@158082570/flood-intel-mlops-aws@1509345693}
 REGION=us-east-1
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 ROLE=floodintel-release
