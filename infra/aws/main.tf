@@ -209,11 +209,9 @@ resource "aws_launch_template" "job" {
     }
   }
 
-  network_interfaces {
-    associate_public_ip_address = true
-    security_groups             = [aws_security_group.jobs.id]
-    delete_on_termination       = true
-  }
+  # Not a network_interfaces block: EC2 refuses one together with the --subnet-id with which
+  # aws_job.sh picks the zone. The public IP comes from the subnet (map_public_ip_on_launch).
+  vpc_security_group_ids = [aws_security_group.jobs.id]
 
   user_data = base64encode(templatefile("${path.module}/startup.sh.tftpl", {
     bucket    = aws_s3_bucket.data.bucket
