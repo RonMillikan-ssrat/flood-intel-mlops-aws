@@ -142,6 +142,13 @@ uv run --group pipelines python scripts/kfp_run.py --seed 2            # a full 
 kubectl -n kubeflow port-forward svc/ml-pipeline-ui 8080:80            # runs, steps, artifacts
 ```
 
+Each cloud run scores its maps against public maps of permanent water
+([docs/accuracy.md](docs/accuracy.md)); any finished map can be scored by hand:
+
+```bash
+uv run floodintel accuracy s3://floodintel-ACCOUNT/maps/<scene>/water_floodintel-unet-vv-v1.tif
+```
+
 Monitoring (see [phase 9](docs/phases/09-monitoring.md)): map summaries against a reference
 profile, and rolling back a promotion.
 
