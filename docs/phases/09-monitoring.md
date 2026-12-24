@@ -42,7 +42,7 @@ on Sen1Floods11 at promotion (phase 3); this phase watches what can be seen with
 
 | Check | Looks at | Finding |
 |---|---|---|
-| range | each scene, each feature | **warn**: outside everything in the reference |
+| range | each scene, each feature | **warn**: outside everything in the reference by more than float noise (1e-4; 0.01 dB for σ⁰) |
 | processor | each scene | **warn**: an ICEYE processor version the reference does not have |
 | canary | reference scenes mapped again with the same model, tile, padding | **alert**: water fraction off by > 1e-4 or median σ⁰ by > 0.01 dB |
 | model | maps by another model version | **info**: which, and its median change on reference scenes |
