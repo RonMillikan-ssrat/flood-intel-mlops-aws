@@ -137,6 +137,24 @@ def test_out_of_range_and_new_processor_warn(profile: m.Profile) -> None:
     assert "calibrated_median_sigma0_db" in {f.feature for f in rep.findings if f.check == "range"}
 
 
+@pytest.mark.parametrize("name", list(m.FEATURES))
+def test_range_allows_float_noise_only(profile: m.Profile, name: str) -> None:
+    def window(v: float) -> dict[str, Any]:
+        s = summary("N1", -8.0, 0.05)
+        if name in m.INPUT_FEATURES:
+            s["calibration"][m.INPUT_FEATURES[name][1]] = v
+        else:
+            s[name] = v
+        return s
+
+    lo, hi = profile.values[name][0], profile.values[name][-1]
+    tol = m.RANGE_TOL[name]
+    for v in (lo - tol / 2, hi + tol / 2):
+        assert m.check([window(v)], profile).findings == []
+    for v in (lo - 2 * tol, hi + 2 * tol):
+        assert [f.feature for f in m.check([window(v)], profile).findings] == [name]
+
+
 def test_canary_same_model_must_match(profile: m.Profile) -> None:
     ref = next(s for s in reference() if s["calibration"]["scene_id"] == "R3")
     assert m.check([ref], profile).findings == []  # exactly the same answer

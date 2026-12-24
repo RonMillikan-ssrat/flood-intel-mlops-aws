@@ -10,7 +10,7 @@ mapped). A *check* compares a window of new summaries (a day, a run) with it:
 
 | check | on | flags |
 |---|---|---|
-| range | each scene, each feature | a value outside everything seen in the reference |
+| range | each scene, each feature | a value outside the reference by more than `RANGE_TOL` |
 | shift | the window, each feature | another distribution: KS statistic, permutation p-value |
 | gate rate | the window | more gate rejections than the reference rate makes plausible |
 | processor | each scene | an ICEYE processor version not in the reference |
@@ -50,6 +50,16 @@ GATE_P = 0.01
 # all digits and the median sigma0 to 1e-6 dB. The tolerances leave room for other CPUs and
 # library versions, not for a change in calibration or inference.
 CANARY_TOL = {"water_frac_unet": 1e-4, "median_sigma0_db": 0.01}
+# The range check needs the same room: the reference scene that holds a feature's extreme, mapped
+# again, can land just past it (measured on AWS: U-Net water fraction of 67Z6P0 5e-8 above the
+# maximum, which is its own value on Google Cloud). As for canaries, float noise only.
+RANGE_TOL = {
+    "calibrated_median_sigma0_db": 0.01,
+    "dn_p1_over_median": 1e-4,
+    "water_frac_unet": 1e-4,
+    "water_frac_threshold": 1e-4,
+    "agreement_iou": 1e-4,
+}
 # Fewer scenes than this: no shift check. Measured on the 29 gate-passed backfill scenes
 # (docs/phases/09-monitoring.md): 10 scenes catch a +3 dB calibration offset 43% of the time,
 # 20 scenes 72%, 40 scenes 94%; a doubled water fraction hardly ever. Below 20 the check would
@@ -206,7 +216,8 @@ def check(window: Sequence[dict[str, Any]], profile: Profile) -> Report:
         for name, v in features(s).items():
             win_values[name].append(v)
             ref = profile.values.get(name) or []
-            if ref and not ref[0] <= v <= ref[-1]:
+            tol = RANGE_TOL[name]
+            if ref and not ref[0] - tol <= v <= ref[-1] + tol:
                 findings.append(
                     Finding(
                         "range", "warn",
