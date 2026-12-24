@@ -252,7 +252,7 @@ class Diagram(Flowable):
             bw,
             bh,
             "Many at once: cloud",
-            ["Google Cloud computer +", "Dask workers; maps go", "to a storage bucket"],
+            ["AWS computer +", "Dask workers; maps go", "to an S3 bucket"],
             AMBER,
         )
         b(
@@ -516,13 +516,14 @@ parts = [
     (
         "Phase 7: Renting a big computer (the cloud)",
         "Mapping is slow on a small computer, so for lots of pictures the project rents a big one on "
-        '<b>Google Cloud</b>: 32 processors, on the "spot" discount (cheaper because Google may '
-        "take it back), and it <b>deletes itself</b> when the work is done, or after 4 hours at most, so "
+        '<b>AWS</b> (Amazon Web Services): 32 processors, on the "spot" discount (cheaper because '
+        "Amazon may take it back), and it <b>shuts itself down for good</b> when the work is done, or "
+        "after 4 hours at most, so "
         "it can't run up a bill. <b>Dask</b> splits the pile of pictures among many workers. "
-        "Finished maps go into a <b>storage bucket</b> (a cloud folder). <b>Terraform</b> is the "
+        "Finished maps go into an <b>S3 bucket</b> (a cloud folder). <b>Terraform</b> is the "
         "blueprint that builds all of this the same way every time.",
-        "One run mapped 41 scenes from 2024 to 2026. 12 were refused by the safety check, which is "
-        "something still to investigate.",
+        "On Google Cloud, where this project first ran, one run mapped 41 scenes from 2024 to 2026. "
+        "12 were refused by the safety check, which is something still to investigate.",
     ),
     (
         "Phase 8: The assembly line (Kubernetes and Kubeflow)",
@@ -577,18 +578,18 @@ add(
                 "Yes",
             ],
             [
-                "Google Cloud: Artifact Registry",
+                "AWS: ECR (the image registry)",
                 "The job image again (same fingerprint), so cloud computers can fetch it",
                 "Yes",
             ],
             [
-                "Google Cloud: storage bucket",
+                "AWS: S3 bucket",
                 "Published models, all the cloud maps and their summaries, run reports, the reference profile",
                 "Yes",
             ],
             [
-                "Google Cloud: the big computer",
-                "Only exists while a job runs, then deletes itself",
+                "AWS: the big computer (EC2)",
+                "Only exists while a job runs, then shuts down for good",
                 "No (on purpose)",
             ],
             [
@@ -624,7 +625,7 @@ add(
             ],
             [
                 "Map many pictures in the cloud",
-                "<font face='Mono'>scripts/gcp_job.sh run --from 2026-08-01 --to 2026-08-31</font>",
+                "<font face='Mono'>scripts/aws_job.sh run --from 2026-08-01 --to 2026-08-31</font>",
             ],
             ["Check maps for problems", "<font face='Mono'>make monitor-check MAPS=...</font>"],
             [
@@ -712,7 +713,7 @@ words = [
     ("CI/CD", "Robot checks on every change, and automatic official releases."),
     ("Airflow", "The scheduler that runs the daily checklist."),
     ("Terraform", "A written blueprint that builds the cloud setup the same way every time."),
-    ("Spot VM", "A rented cloud computer at a discount, which can be taken back."),
+    ("Spot instance", "A rented cloud computer at a discount, which can be taken back."),
     ("Dask", "Splits a big job among many workers."),
     ("Kubernetes / Kubeflow", "A manager for containers / an assembly line for training on it."),
     ("Canary", "A known picture, mapped again to make sure the answer hasn't changed."),

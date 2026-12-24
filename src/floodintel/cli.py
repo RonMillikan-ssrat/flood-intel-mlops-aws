@@ -10,14 +10,16 @@
     floodintel iceye download ITEM      fetch a scene's GRD
     floodintel registry list            model versions and aliases
     floodintel model check --model F    smoke test: contract and behaviour, no dataset
-    floodintel cloud publish-model M    copy a model, with its registry version, to gs:// or a dir
+    floodintel cloud publish-model M    copy a model, with its registry version, to s3:// or a dir
     floodintel cloud map --from --to    map a date range's scenes in parallel on Dask
     floodintel registry promote         challenger -> champion if it passes the model check
                                         and is clearly better
     floodintel registry rollback        champion -> the version it replaced (or --to N)
-    floodintel monitor profile LOC...   reference profile from map summaries (dirs, gs://, files)
+    floodintel monitor profile LOC...   reference profile from map summaries (dirs, s3://, files)
     floodintel monitor check LOC...     new summaries or run reports against a profile;
                                         exit 4 on alerts
+    floodintel status publish RUN       the public status page (status.json, map thumbnails,
+                                        widget) for a cloud run
 
 --model accepts a checkpoint path or an MLflow URI such as models:/floodintel-unet-vv@champion.
 Tracking uses MLFLOW_TRACKING_URI (default sqlite:///mlruns.db in the working directory).
@@ -247,11 +249,18 @@ def cmd_cloud_publish_model(args: argparse.Namespace) -> int:
 
     resolved = _pinned(args.model)
     src: str | Path = resolved
+    registry: dict[str, Any] = {}
     if resolved.startswith(("models:/", "runs:/")):
-        from floodintel.tracking import resolve_checkpoint
+        from floodintel.tracking import list_versions, resolve_checkpoint
 
         src = resolve_checkpoint(resolved)
-    _emit({"to": args.to, **publish_model(str(src), args.to, resolved, args.model)}, args.out)
+        if resolved.startswith("models:/"):
+            name, _, number = resolved.removeprefix("models:/").rpartition("/")
+            for v in list_versions(name):
+                if v.version == number:
+                    registry = {"tags": v.tags, "aliases": v.aliases}
+    meta = publish_model(str(src), args.to, resolved, args.model, registry)
+    _emit({"to": args.to, **meta}, args.out)
     return 0
 
 
@@ -291,6 +300,8 @@ def cmd_cloud_map(args: argparse.Namespace) -> int:
     if args.profile:
         result["monitoring"] = _monitor_run(report.rows, args, report.run_id)
         alerts = result["monitoring"].get("counts", {}).get("alert", 0)
+    if args.status:
+        result["status"] = _publish_status(args.out_prefix, report.run_id, args.status)
     _emit(result, args.out)
     if report.counts()["failed"]:
         return 1
@@ -325,6 +336,26 @@ def _monitor_run(
         except OSError as e:
             log.error("could not send the alert to the webhook: %s", e)
     return {"report": uri, "profile": profile.name, "counts": report.to_dict()["counts"]}
+
+
+def _publish_status(out_prefix: str, run_id: str, to: str) -> dict[str, Any]:
+    """The status page for a finished run. A failure here is logged, and the run's result
+    (its maps and report are written by now) stays what it was."""
+    from floodintel import status, storage
+
+    try:
+        return status.publish(storage.join(out_prefix, "runs", run_id), to)
+    except Exception as e:
+        log.error("could not publish the status page to %s: %s", to, e)
+        return {"to": to, "error": str(e)}
+
+
+def cmd_status_publish(args: argparse.Namespace) -> int:
+    from floodintel import status
+
+    run_dir = args.run.removesuffix("/report.json").rstrip("/")
+    _emit(status.publish(run_dir, args.to, thumbs=args.thumbnails), args.out)
+    return 0
 
 
 def cmd_model_check(args: argparse.Namespace) -> int:
@@ -592,26 +623,36 @@ def build_parser() -> argparse.ArgumentParser:
         "monitor", help="inputs and predictions against a reference"
     ).add_subparsers(dest="monitor_cmd", required=True)
     mp = mo.add_parser("profile", help="reference profile from map summaries")
-    mp.add_argument("summaries", nargs="+", help="summary files, directories or gs:// prefixes")
+    mp.add_argument("summaries", nargs="+", help="summary files, directories or s3:// prefixes")
     mp.add_argument("--name", required=True, help="e.g. the period or run it describes")
-    mp.add_argument("--out", required=True, help="profile JSON (local or gs://)")
+    mp.add_argument("--out", required=True, help="profile JSON (local or s3://)")
     mp.set_defaults(func=cmd_monitor_profile)
 
     mk = mo.add_parser(
         "check", help="new summaries against a profile; exit 4 on alerts, 5 without a profile"
     )
-    mk.add_argument("summaries", nargs="+", help="summary files, directories or gs:// prefixes")
+    mk.add_argument("summaries", nargs="+", help="summary files, directories or s3:// prefixes")
     mk.add_argument("--profile", required=True)
     mk.add_argument("--webhook", help="POST alerts here (default: $FLOODINTEL_ALERT_WEBHOOK)")
     out(mk)
     mk.set_defaults(func=cmd_monitor_check)
 
-    c = sub.add_parser("cloud", help="many scenes on Dask; gs:// or local storage").add_subparsers(
+    st = sub.add_parser("status", help="the public status page").add_subparsers(
+        dest="status_cmd", required=True
+    )
+    sp = st.add_parser("publish", help="status.json, map thumbnails and the widget for a run")
+    sp.add_argument("run", help="a run's directory, <out>/runs/<id> (local or s3://)")
+    sp.add_argument("--to", required=True, help="where the page goes, e.g. s3://<public bucket>")
+    sp.add_argument("--thumbnails", type=int, default=6, help="newest mapped scenes to show")
+    out(sp)
+    sp.set_defaults(func=cmd_status_publish)
+
+    c = sub.add_parser("cloud", help="many scenes on Dask; s3:// or local storage").add_subparsers(
         dest="cloud_cmd", required=True
     )
     cp = c.add_parser("publish-model", help="copy a model to a directory with its version")
     cp.add_argument("model", help="checkpoint path or models:/ URI (an alias is pinned)")
-    cp.add_argument("--to", required=True, help="directory, e.g. gs://bucket/models/<name>/<n>")
+    cp.add_argument("--to", required=True, help="directory, e.g. s3://bucket/models/<name>/<n>")
     out(cp)
     cp.set_defaults(func=cmd_cloud_publish_model)
 
@@ -630,6 +671,9 @@ def build_parser() -> argparse.ArgumentParser:
     cm.add_argument("--limit", type=int, help="only the first N scenes (tests, demos)")
     cm.add_argument("--run-id", help="default: the start time, UTC")
     cm.add_argument("--threshold-db", type=float, default=-16.75)
+    cm.add_argument(
+        "--status", help="also publish the status page here (e.g. s3://<public bucket>)"
+    )
     cm.add_argument("--config", help="TOML file with IceyeConfig fields")
     cm.add_argument(
         "--profile",

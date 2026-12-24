@@ -1,5 +1,10 @@
 # Phase 7: Cloud
 
+> **In this repository (the AWS copy)** the same design runs on AWS: `infra/aws` instead of
+> `infra/gcp`, `scripts/aws_job.sh` instead of `gcp_job.sh`, `s3://` instead of `gs://`. See
+> [docs/aws.md](../aws.md) and [ADR 0012](../adr/0012-aws.md). The results below were measured on
+> Google Cloud.
+
 **Goal:** map many ICEYE scenes at once in the cloud, with results in object storage, for a few
 cents a run and nothing when idle, and the same maps as running locally. Decisions:
 [ADR 0009](../adr/0009-cloud-jobs-on-gcp.md).

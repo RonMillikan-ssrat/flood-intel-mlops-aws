@@ -1,15 +1,16 @@
 [project]
 name = "floodintel"
-version = "0.3.0"
+version = "0.4.0"
 description = "Flood mapping from SAR and flood prediction from hydrologic forecasts, taken from scientist notebooks to production."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.16",      # schema migrations for MLflow's SQLite store
     "dask[distributed]>=2025.1",  # scenes in parallel on one machine or a cluster (phase 7)
-    "google-cloud-storage>=3.0",  # gs:// inputs and outputs (phase 7)
+    "boto3>=1.35",  # s3:// inputs and outputs (phase 7)
     "mlflow-skinny>=3.18.2",  # tracking client and registry (ADR 0005); no server or UI
     "numpy>=2.0",
+    "pillow>=11",  # status page thumbnails (PNG)
     "rasterio>=1.5.2",
     "sqlalchemy>=2.0",    # MLflow's SQL tracking/registry backend
     "torch>=2.16.0",
@@ -124,8 +125,8 @@ module = ["rasterio", "rasterio.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-# google-cloud-storage ships no stubs; used only in storage.py
-module = ["google.cloud", "google.cloud.*"]
+# boto3 ships no stubs; used only in storage.py
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

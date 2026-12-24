@@ -1,0 +1,129 @@
+# Running on AWS
+
+How the cloud parts of this repository are set up on AWS, in order, and who does each step.
+Why it is built this way: [ADR 0012](adr/0012-aws.md). What a job does: [phase 7](phases/07-cloud.md)
+(written for Google Cloud; the mechanics are the same).
+
+| | Where | Who |
+|---|---|---|
+| Account, budget alarm, the `floodintel-claude` user and its access key | AWS console | Account owner |
+| State bucket, then everything else (`terraform apply`) | Any shell with the user's key | `floodintel-claude` |
+| The two IAM roles (`grant_job_roles.sh`, `grant_release_push.sh`) | AWS CloudShell | Account owner |
+| A release (`v0.4.0` tag) | GitHub | Repository owner |
+| Publish a model, run jobs, the status page | Any shell with the user's key | `floodintel-claude` |
+
+Everything is in `us-east-1`.
+
+## 1. Account (owner, once)
+
+1. A **budget alarm**: Billing → Budgets → Create budget → monthly cost budget, $20, with e-mail
+   alerts at 80% (actual) and 100% (forecast).
+2. An IAM user **`floodintel-claude`** with the AWS managed policy **PowerUserAccess**
+   (everything but IAM) and an access key. Its two values go into the environment that runs the
+   commands below (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`), never into the repository.
+3. Check: `aws sts get-caller-identity` shows `.../user/floodintel-claude`.
+
+A brand-new account often has a low quota for spot instances. Service Quotas → Amazon EC2 →
+"All Standard (A, C, D, H, I, M, R, T, Z) Spot Instance Requests" must be at least 32 (vCPUs)
+for the default `m7i.8xlarge`; request an increase there, or use a smaller type
+(`-var job_instance_type=m7i.2xlarge` and `--workers 1`).
+
+## 2. Infrastructure (`floodintel-claude`)
+
+```bash
+terraform -chdir=infra/aws/bootstrap init && terraform -chdir=infra/aws/bootstrap apply
+# -> state_bucket = "floodintel-tfstate-<account>"
+terraform -chdir=infra/aws init -backend-config=bucket=floodintel-tfstate-<account>
+terraform -chdir=infra/aws apply
+```
+
+`apply` creates, for about nothing a month while no job runs: the data bucket
+`floodintel-<account>` (private), the status bucket `floodintel-status-<account>` (public,
+read-only), the ECR repository `floodintel/floodintel`, the VPC, the log group and the launch
+template. Its outputs name them.
+
+If `apply` fails on the status bucket's policy with "public policies are blocked", the account
+has S3 Block Public Access turned on for the whole account: the owner turns off its two "public
+bucket policies" settings (S3 → Block Public Access settings for this account), which leaves
+every other bucket as it is, since each has its own block.
+
+## 3. IAM roles (owner, once, in CloudShell)
+
+Open CloudShell (the `>_` icon at the top of the console), upload the two scripts from
+`infra/aws/` (Actions → Upload file), then:
+
+```bash
+bash grant_job_roles.sh        # role floodintel-job for the instances; floodintel-claude may pass it
+bash grant_release_push.sh     # role floodintel-release for this repository's release workflow
+```
+
+Both can be run again at any time; they print what they set.
+
+## 4. The image (repository owner)
+
+The release workflow pushes the job image to ECR as well as GHCR. Create the release on GitHub
+(Releases → Draft a new release → tag `v0.4.0` on `main`). Check: the workflow's run is green,
+and the release notes list an `...dkr.ecr.us-east-1.amazonaws.com/floodintel/floodintel:0.4.0`
+row with the same digest as GHCR's.
+
+## 5. A model, then jobs (`floodintel-claude`)
+
+```bash
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+floodintel cloud publish-model models:/floodintel-unet-vv@champion \
+  --to s3://floodintel-$ACCOUNT/models/floodintel-unet-vv/1
+aws s3 cp monitoring/profile-backfill1.json s3://floodintel-$ACCOUNT/monitoring/profile.json
+
+PROFILE=s3://floodintel-$ACCOUNT/monitoring/profile.json \
+  scripts/aws_job.sh run --from 2026-08-01 --to 2026-09-30
+```
+
+`run` prints the job, launches the instance (trying the next zone if one has no spot
+capacity), then follows the container's log lines from CloudWatch until the instance writes
+`runs/<id>/vm.json` and the run's report, which it prints. Ctrl-C stops following, not the job;
+`scripts/aws_job.sh watch <id>` picks it up again. Each instance shuts down, and so terminates,
+when its job ends or after 4 hours, whichever is first.
+
+| To see | Where |
+|---|---|
+| A job's log | CloudWatch → Log groups → `/floodintel/jobs` → the run's stream; the instance's own startup log is `runs/<id>/startup.log` |
+| Results | S3 → `floodintel-<account>` → `runs/<id>/` (report, monitoring, `vm.json`) and `maps/` |
+| Running instances | EC2 → Instances, filter `tag:app = floodintel` (normally none) |
+| Cost | Billing → Cost Explorer, grouped by service |
+
+## The status page
+
+Every `aws_job.sh run` passes `--status s3://floodintel-status-<account>` (set `STATUS=` to
+skip it), so after each run the public bucket holds:
+
+| File | What |
+|---|---|
+| `status.json` | Model (version, validation IoU, alias), last run (scenes, mapped, refused, failed, duration, monitoring status and findings), the newest mapped scenes, the last 30 runs |
+| `thumbs/<scene>.png` | Each listed scene's water map, 480 px: blue water, beige ground, transparent outside the scene |
+| `widget.js`, `widget.css` | Draw `status.json` into a page |
+| `widget.html` | An example page: `https://floodintel-status-<account>.s3.amazonaws.com/widget.html` |
+
+To show it on your own site, add to any page:
+
+```html
+<link rel="stylesheet" href="https://floodintel-status-ACCOUNT.s3.amazonaws.com/widget.css">
+<div id="floodintel-status"></div>
+<script src="https://floodintel-status-ACCOUNT.s3.amazonaws.com/widget.js" defer></script>
+```
+
+The widget follows the page's text colour and font size; any `--fi-*` variable in
+`widget.css` can be overridden on `#floodintel-status`. `data-history="0"` on the div hides
+the table of recent runs. Files are cached for 5 minutes, so a new run shows up within that.
+
+To publish the page for a run again (or for a run made before `--status` existed):
+
+```bash
+floodintel status publish s3://floodintel-$ACCOUNT/runs/<id> --to s3://floodintel-status-$ACCOUNT
+```
+
+## Taking it down
+
+`terraform -chdir=infra/aws destroy` removes everything but the data bucket while it holds
+objects (on purpose; empty it first to remove it too). The roles go with
+`aws iam delete-role-policy` / `delete-role` in CloudShell, the state bucket with
+`terraform -chdir=infra/aws/bootstrap destroy`.

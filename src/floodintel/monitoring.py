@@ -295,14 +295,14 @@ def check(window: Sequence[dict[str, Any]], profile: Profile) -> Report:
 
 
 def summary_paths(locations: Iterable[str]) -> list[str]:
-    """Files as given; directories and gs:// prefixes: the map summaries (water_*.json) in them."""
+    """Files as given; directories and s3:// prefixes: the map summaries (water_*.json) in them."""
     from pathlib import Path
 
     from floodintel import storage
 
     out: list[str] = []
     for loc in locations:
-        if (storage.is_gcs(loc) and not loc.endswith(".json")) or Path(loc).is_dir():
+        if (storage.is_remote(loc) and not loc.endswith(".json")) or Path(loc).is_dir():
             out += [
                 p for p in storage.find(loc, ".json") if p.rsplit("/", 1)[-1].startswith("water_")
             ]

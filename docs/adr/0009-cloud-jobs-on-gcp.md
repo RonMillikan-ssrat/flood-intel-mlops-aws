@@ -1,6 +1,6 @@
 # ADR 0009: Cloud mapping jobs on GCP
 
-- **Status:** Accepted
+- **Status:** Accepted; in this repository (the AWS copy) the cloud is AWS instead: [ADR 0012](0012-aws.md)
 - **Date:** 2026-12-23
 
 ## Context

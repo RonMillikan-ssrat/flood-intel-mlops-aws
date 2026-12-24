@@ -1,0 +1,37 @@
+/* floodintel status widget. Colours follow the page's own text colour where possible;
+   override any --fi-* variable on #floodintel-status to restyle it. */
+.fi-root {
+  --fi-border: rgba(127, 127, 127, 0.3);
+  --fi-muted: rgba(127, 127, 127, 0.95);
+  --fi-ok: #1a7f37;
+  --fi-warn: #9a6700;
+  --fi-alert: #cf222e;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  max-width: 980px;
+}
+.fi-root h3 { margin: 0; font-size: 1.25em; }
+.fi-root h4 { margin: 1em 0 0.4em; font-size: 1em; }
+.fi-head { display: flex; flex-wrap: wrap; gap: 0.3em 1em; align-items: baseline; }
+.fi-small { color: var(--fi-muted); font-size: 0.85em; }
+.fi-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 0.6em; }
+.fi-card { border: 1px solid var(--fi-border); border-radius: 8px; padding: 0.6em 0.9em; }
+.fi-card h4 { margin-top: 0; }
+.fi-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.2em 0.8em; margin: 0; }
+.fi-card dt { color: var(--fi-muted); }
+.fi-card dd { margin: 0; }
+.fi-badge { display: inline-block; padding: 0 0.55em; border-radius: 999px; font-size: 0.85em;
+  border: 1px solid currentColor; }
+.fi-ok { color: var(--fi-ok); }
+.fi-warnings, .fi-warn { color: var(--fi-warn); }
+.fi-alerts, .fi-alert { color: var(--fi-alert); }
+.fi-not-checked { color: var(--fi-muted); }
+.fi-findings { margin: 0.5em 0 0; padding-left: 1.2em; font-size: 0.9em; }
+.fi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.fi-scene { margin: 0; border: 1px solid var(--fi-border); border-radius: 8px; overflow: hidden; }
+.fi-scene img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain;
+  background: repeating-conic-gradient(rgba(127,127,127,.12) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.fi-scene figcaption { padding: 0.3em 0.5em; font-size: 0.85em; }
+.fi-legend { margin: 0.4em 0 0; }
+.fi-history { border-collapse: collapse; font-size: 0.9em; }
+.fi-history th, .fi-history td { text-align: left; padding: 0.2em 0.9em 0.2em 0; border-bottom: 1px solid var(--fi-border); }
+.fi-history th { color: var(--fi-muted); font-weight: 600; }

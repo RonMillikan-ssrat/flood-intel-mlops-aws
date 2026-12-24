@@ -1,6 +1,12 @@
-# flood-intel-mlops
+# flood-intel-mlops-aws
 
 Taking flood science from a researcher's notebook to a production system.
+
+**This is the AWS copy** of [flood-intel-mlops](https://github.com/RonMillikan-ssrat/flood-intel-mlops),
+which runs its cloud jobs on Google Cloud. The history up to v0.3.0 is shared; from v0.4.0 the cloud
+parts here use AWS (S3, ECR, EC2 spot, CloudWatch) instead, and a public status page shows runs, the
+model and recent water maps on a web site. See [ADR 0012](docs/adr/0012-aws.md) and
+[the AWS setup](docs/aws.md).
 
 The project follows the path a first software engineer on a small flood science team would take:
 start from the kind of notebooks a scientist writes, then add packaging, tests, experiment tracking,
@@ -45,7 +51,7 @@ measured and monitored in later phases instead of being hidden.
 | 4 | [Containers](docs/phases/04-containers.md) | One job image for training and inference, MLflow server + PostgreSQL in docker compose | ✅ Done |
 | 5 | [CI/CD](docs/phases/05-ci-cd.md) | Image builds and stack smoke test in CI, model smoke test as a promotion gate, tagged releases to GHCR | ✅ Done |
 | 6 | [Orchestration](docs/phases/06-orchestration.md) | Airflow DAGs: daily ICEYE water maps with the champion, retraining behind the gate; retries, backfills, idempotent re-runs | ✅ Done |
-| 7 | [Cloud](docs/phases/07-cloud.md) | Terraform on GCP, results in Cloud Storage, many scenes at once with Dask on a self-deleting spot VM | ✅ Done |
+| 7 | [Cloud](docs/phases/07-cloud.md) | Terraform, results in a bucket, many scenes at once with Dask on a self-deleting spot VM (done on GCP; here on AWS: [setup](docs/aws.md)) | ✅ Done |
 | 8 | [Kubeflow](docs/phases/08-kubeflow.md) | Retrain -> gate -> evaluate as a Kubeflow pipeline on a local Kubernetes cluster, MLflow in the cluster | ✅ Done |
 | 9 | [Monitoring](docs/phases/09-monitoring.md) | Inputs and predictions against a reference, canary scenes, alerts, rollback and a rollback drill | ✅ Done |
 | 10 | Prediction | NOAA National Water Model forecasts → flood likelihood | ⏳ Next |
@@ -104,14 +110,25 @@ docker compose exec airflow-scheduler airflow dags trigger retrain_promote --con
 make airflow-test airflow-smoke                    # DAG tests; one real run on a throwaway stack
 ```
 
-In the cloud (see [phase 7](docs/phases/07-cloud.md)): Terraform in `infra/gcp` sets up a bucket,
-an image registry and a spot-VM template; one command maps a date range on a VM that deletes
-itself afterwards (the 41 scan scenes since 2024: 54 min, ~$0.61).
+In the cloud (see [phase 7](docs/phases/07-cloud.md) for the design, [docs/aws.md](docs/aws.md) for
+AWS): Terraform in `infra/aws` sets up a bucket, an image registry and a spot-instance launch
+template; one command maps a date range on an instance that terminates itself afterwards, and
+updates the public status page.
 
 ```bash
-terraform -chdir=infra/gcp apply -var project_id=PROJECT     # once; see the phase 7 doc
-floodintel cloud publish-model models:/floodintel-unet-vv@champion --to gs://PROJECT-floodintel/models/floodintel-unet-vv/1
-scripts/gcp_job.sh run --from 2024-01-01 --to 2026-12-22      # maps in gs://PROJECT-floodintel/maps/
+terraform -chdir=infra/aws apply                              # once; see docs/aws.md
+floodintel cloud publish-model models:/floodintel-unet-vv@champion --to s3://floodintel-ACCOUNT/models/floodintel-unet-vv/1
+scripts/aws_job.sh run --from 2024-01-01 --to 2026-12-22      # maps in s3://floodintel-ACCOUNT/maps/
+```
+
+The status page for a web site: after each run, `status.json`, a thumbnail of each recent water
+map and a small script go to a public bucket. Three lines in any page show them
+([docs/aws.md](docs/aws.md#the-status-page)):
+
+```html
+<link rel="stylesheet" href="https://floodintel-status-ACCOUNT.s3.amazonaws.com/widget.css">
+<div id="floodintel-status"></div>
+<script src="https://floodintel-status-ACCOUNT.s3.amazonaws.com/widget.js" defer></script>
 ```
 
 On Kubernetes (see [phase 8](docs/phases/08-kubeflow.md)): the same retraining as a Kubeflow
@@ -130,11 +147,11 @@ profile, and rolling back a promotion.
 
 ```bash
 make monitor-install                                   # the committed reference profile, for Airflow
-make monitor-check MAPS=data/maps                      # or gs://..., or a run's report.json
+make monitor-check MAPS=data/maps                      # or s3://..., or a run's report.json
 floodintel registry rollback --reason "..."            # champion -> the version it replaced
 make rollback-drill                                    # the whole thing on a throwaway registry
 ```
 
 Releases (see [phase 5](docs/phases/05-ci-cd.md)): bump `version` in `pyproject.toml`, then
-push a tag `v<version>`. CI reruns in full, both images go to GHCR (the job image also to Artifact Registry, for cloud jobs), and a GitHub release lists
+push a tag `v<version>`. CI reruns in full, both images go to GHCR (the job image also to ECR, for cloud jobs), and a GitHub release lists
 their digests.

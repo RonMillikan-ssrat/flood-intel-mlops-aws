@@ -345,3 +345,20 @@ def test_cli_rollback(promoted_twice: list[str], tmp_path: Path) -> None:
     out = tmp_path / "rollback.json"
     assert main(["registry", "rollback", "--reason", "drill", "--out", str(out)]) == 0
     assert json.loads(out.read_text())["to"] == "1"
+
+
+def test_cli_publish_model_records_registry_tags(promoted_twice: list[str], tmp_path: Path) -> None:
+    """model.json carries the version's tags and aliases, for the status page."""
+    to = tmp_path / "models" / "1"
+    assert (
+        main(["cloud", "publish-model", "models:/floodintel-unet-vv@champion", "--to", str(to)])
+        == 0
+    )
+    meta = json.loads((to / "model.json").read_text())
+    assert meta["model_resolved"] == "models:/floodintel-unet-vv/2"
+    assert meta["requested"] == "models:/floodintel-unet-vv@champion"
+    assert meta["aliases"] == ["champion"]
+    assert meta["tags"]["seed"] == "1"
+    assert "best_valid_iou" in meta["tags"]
+    assert meta["published"].endswith("+00:00")
+    assert (to / "model.pt").stat().st_size > 0

@@ -80,15 +80,17 @@ airflow-dags:  ## DAG import errors (none expected) and the DAG list
 	docker compose --profile airflow exec -T airflow-scheduler airflow dags list
 
 TERRAFORM ?= terraform
-infra-check:  ## Terraform fmt and validate for infra/gcp (no cloud access needed), shellcheck of the job scripts
-	$(TERRAFORM) fmt -recursive -check infra/gcp
+infra-check:  ## Terraform fmt and validate for infra/aws (no cloud access needed), shellcheck of the job scripts
+	$(TERRAFORM) fmt -recursive -check infra/aws
 	# own data dir: never touches the real backend configuration in .terraform/
-	for d in infra/gcp/bootstrap infra/gcp; do \
+	for d in infra/aws/bootstrap infra/aws; do \
 	  TF_DATA_DIR=.terraform-validate $(TERRAFORM) -chdir=$$d init -backend=false -input=false >/dev/null && \
 	  TF_DATA_DIR=.terraform-validate $(TERRAFORM) -chdir=$$d validate || exit 1; done
-	shellcheck --severity=warning scripts/gcp_job.sh infra/gcp/grant_*.sh
-	# the VM startup script as Terraform renders it: escaped dollars undone, registry filled in
-	sed -e 's/\$$\$${/$${/g' -e 's/\$${registry}/us-central1-docker.pkg.dev/g' infra/gcp/startup.sh.tftpl \
+	shellcheck --severity=warning scripts/aws_job.sh infra/aws/grant_*.sh
+	# the instance startup script as Terraform renders it: escaped dollars undone, values filled in
+	sed -e 's/\$$\$${/$${/g' -e 's/\$${bucket}/floodintel-0/g' -e 's/\$${region}/us-east-1/g' \
+	  -e 's/\$${registry}/0.dkr.ecr.us-east-1.amazonaws.com/g' -e 's|\$${log_group}|/floodintel/jobs|g' \
+	  -e 's/\$${max_hours}/4/g' infra/aws/startup.sh.tftpl \
 	  | shellcheck --severity=warning --shell=bash -
 
 LOAD ?= kind
@@ -106,7 +108,7 @@ kfp-smoke:  ## One tiny pipeline run (needs k8s-up and: kubectl -n kubeflow port
 
 # Monitoring (phase 9). PROFILE is versioned in the repository; Airflow's jobs see only data/,
 # so it is also copied to data/monitoring/profile.json. REFERENCE: the map summaries it
-# describes (dirs, gs:// prefixes, run reports); MAPS: what to check against it.
+# describes (dirs, s3:// prefixes, run reports); MAPS: what to check against it.
 PROFILE ?= monitoring/profile-backfill1.json
 REFERENCE ?= data/monitoring/backfill1
 MAPS ?= data/maps

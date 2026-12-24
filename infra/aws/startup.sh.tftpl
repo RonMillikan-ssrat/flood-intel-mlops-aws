@@ -1,0 +1,56 @@
+#!/bin/bash
+# Job instance startup (Amazon Linux 2023, EC2 user data: runs as root at first boot).
+# Rendered by Terraform. Per job, scripts/aws_job.sh writes
+#   s3://${bucket}/runs/<run id>/job.json   {"image": ..., "args": [...]}
+# and tags the instance floodintel-run=<run id>. This script runs that, writes
+#   s3://${bucket}/runs/<run id>/vm.json    its own result (and startup.log, its log)
+# and shuts down, which terminates the instance (launch template). A timer set first shuts it
+# down after ${max_hours} h whatever happens.
+set -uo pipefail
+exec > >(tee -a /var/log/floodintel-startup.log | logger -t floodintel-vm) 2>&1
+
+shutdown -h +$((${max_hours} * 60)) "floodintel: maximum run time reached"
+trap 'echo "floodintel-vm: shutting down"; shutdown -h now' EXIT
+
+log() { echo "floodintel-vm: $*"; }
+imds() {
+  local t
+  t=$(curl -sf -X PUT -H "X-aws-ec2-metadata-token-ttl-seconds: 300" http://169.254.169.254/latest/api/token)
+  curl -sf -H "X-aws-ec2-metadata-token: $t" "http://169.254.169.254/latest/$1"
+}
+export AWS_DEFAULT_REGION=${region}
+
+INSTANCE=$(imds meta-data/instance-id)
+RUN_ID=$(imds meta-data/tags/instance/floodintel-run || true)
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+if [ -z "$RUN_ID" ]; then log "no floodintel-run tag: nothing to do"; exit 1; fi
+JOB="s3://${bucket}/runs/$RUN_ID/job.json"
+STATUS="s3://${bucket}/runs/$RUN_ID/vm.json"
+log "instance $INSTANCE, run $RUN_ID"
+
+rc=125
+image=""
+if aws s3 cp "$JOB" /root/job.json && dnf install -y -q docker && systemctl start docker; then
+  image=$(python3 -c 'import json; print(json.load(open("/root/job.json"))["image"])')
+  mapfile -t argv < <(python3 -c 'import json; print(*json.load(open("/root/job.json"))["args"], sep="\n")')
+  mkdir -p /var/floodintel && chown 1000:1000 /var/floodintel  # the image's non-root user
+  log "pulling $image"
+  if aws ecr get-login-password | docker login -u AWS --password-stdin ${registry} &&
+    docker pull -q "$image"; then
+    log "running floodintel $${argv[*]}"
+    docker run --rm --name floodintel-job --network host --shm-size 2g \
+      -e OMP_NUM_THREADS=1 -e AWS_DEFAULT_REGION=${region} \
+      --log-driver awslogs --log-opt awslogs-region=${region} \
+      --log-opt awslogs-group=${log_group} --log-opt awslogs-stream="$RUN_ID" \
+      -v /var/floodintel:/scratch \
+      "$image" "$${argv[@]}" --work-dir /scratch
+    rc=$?
+  fi
+fi
+log "finished with exit code $rc"
+
+printf '{"instance": "%s", "image": "%s", "exit_code": %d, "started": "%s", "finished": "%s"}\n' \
+  "$INSTANCE" "$image" "$rc" "$started" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" |
+  aws s3 cp - "$STATUS" --content-type application/json || log "could not write $STATUS"
+aws s3 cp /var/log/floodintel-startup.log "s3://${bucket}/runs/$RUN_ID/startup.log" \
+  --content-type text/plain >/dev/null || true

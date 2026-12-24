@@ -10,7 +10,7 @@ the machine (or machines) can hold: a scene needs ~4 cores and up to ~8 GB.
                                                 version and tiling match
     <out>/runs/<run_id>/report.json             one row per scene, counts, timings
 
-`<out>` and the model are local paths or gs:// URIs (floodintel.storage). The model is a
+`<out>` and the model are local paths or s3:// URIs (floodintel.storage). The model is a
 directory written by `publish_model`: `model.pt` plus `model.json`, which records the registry
 version it came from, so cloud maps carry the same provenance as local ones.
 """
@@ -40,8 +40,8 @@ STATUSES = ("mapped", "reused", "gate_failed", "failed")
 
 @dataclass(frozen=True)
 class Job:
-    model: str  # directory (local or gs://) with model.pt and model.json
-    out: str  # local or gs:// prefix for maps/ and runs/
+    model: str  # directory (local or s3://) with model.pt and model.json
+    out: str  # local or s3:// prefix for maps/ and runs/
     cfg: IceyeConfig = field(default_factory=IceyeConfig)
     threshold_db: float = -16.75
     torch_threads: int = 4
@@ -52,12 +52,22 @@ class Job:
 
 
 def publish_model(
-    src: str, dst: str, model_resolved: str, requested: str | None = None
-) -> dict[str, str]:
+    src: str,
+    dst: str,
+    model_resolved: str,
+    requested: str | None = None,
+    registry: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Copy the checkpoint file `src` to `dst/model.pt`, with `dst/model.json` naming the
-    registry version it is and what was asked for (e.g. an alias)."""
+    registry version it is, what was asked for (e.g. an alias) and, from `registry`, the
+    version's tags and aliases (shown on the status page)."""
     storage.upload(src, storage.join(dst, "model.pt"))
-    meta = {"model_resolved": model_resolved, "requested": requested or model_resolved}
+    meta: dict[str, Any] = {
+        "model_resolved": model_resolved,
+        "requested": requested or model_resolved,
+    }
+    meta |= registry or {}
+    meta["published"] = _now()
     storage.write_text(storage.join(dst, "model.json"), json.dumps(meta, indent=2) + "\n")
     return meta
 

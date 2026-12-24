@@ -1,5 +1,8 @@
 # Phase 9: Monitoring
 
+> **In this repository (the AWS copy)** paths are `s3://` and the job launcher is
+> `scripts/aws_job.sh` ([docs/aws.md](../aws.md)); the measurements below were made on Google Cloud.
+
 **Goal:** notice when the mapping system stops behaving like it did when it was checked: new
 scenes unlike the reference (inputs), the model answering differently (predictions), the same
 scene getting another answer (canaries). Alert when that happens, and be able to undo a bad

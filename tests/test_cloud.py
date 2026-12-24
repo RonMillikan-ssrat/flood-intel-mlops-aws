@@ -1,6 +1,6 @@
 """Phase 7: storage locations, discovery over a date range, and the Dask scene job.
 
-Cloud Storage is an in-memory fake (no network). The Dask cluster is real but in-process
+S3 is an in-memory fake (no network). The Dask cluster is real but in-process
 (threads), so the fake is visible to the tasks; the job code is the same as on a VM.
 """
 
@@ -11,12 +11,12 @@ import shutil
 from collections.abc import Callable, Iterator
 from datetime import date
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pytest
 import rasterio
 from distributed import Client, LocalCluster
+from s3fake import FakeS3
 from test_train_cli import synthetic_stack
 
 from floodintel import cloud, iceye_catalog, storage
@@ -25,50 +25,12 @@ from floodintel.config import TrainConfig
 from floodintel.iceye_catalog import Download
 from floodintel.train import train
 
-# ----------------------------------------------------------------- fake Cloud Storage
-
-
-class FakeBlob:
-    def __init__(self, store: dict[str, bytes], key: str) -> None:
-        self.store, self.key = store, key
-
-    def exists(self) -> bool:
-        return self.key in self.store
-
-    def download_as_text(self) -> str:
-        return self.store[self.key].decode()
-
-    def upload_from_string(self, text: str, content_type: str = "") -> None:
-        self.store[self.key] = text.encode()
-
-    def upload_from_filename(self, path: str) -> None:
-        self.store[self.key] = Path(path).read_bytes()
-
-    def download_to_filename(self, path: str) -> None:
-        Path(path).write_bytes(self.store[self.key])
-
-
-class FakeClient:
-    def __init__(self) -> None:
-        self.store: dict[str, bytes] = {}
-
-    def list_blobs(self, bucket: str, prefix: str = "") -> list[Any]:
-        keys = [k.split("/", 1)[1] for k in self.store if k.startswith(f"{bucket}/")]
-        return [type("Blob", (), {"name": k})() for k in sorted(keys) if k.startswith(prefix)]
-
-    def bucket(self, name: str) -> Any:
-        client = self
-
-        class Bucket:
-            def blob(self, key: str) -> FakeBlob:
-                return FakeBlob(client.store, f"{name}/{key}")
-
-        return Bucket()
+# ----------------------------------------------------------------- fake S3 (tests/s3fake.py)
 
 
 @pytest.fixture
-def gcs(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
-    fake = FakeClient()
+def s3(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
+    fake = FakeS3()
     monkeypatch.setattr(storage, "_client", lambda: fake)
     return fake.store
 
@@ -77,15 +39,15 @@ def gcs(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
 
 
 def test_locations() -> None:
-    assert storage.is_gcs("gs://b/k")
-    assert not storage.is_gcs("data/x")
-    assert storage.join("gs://b/", "maps", "/s/", "x.tif") == "gs://b/maps/s/x.tif"
+    assert storage.is_remote("s3://b/k")
+    assert not storage.is_remote("data/x")
+    assert storage.join("s3://b/", "maps", "/s/", "x.tif") == "s3://b/maps/s/x.tif"
     assert storage.join("data", "maps", "x.tif") == str(Path("data/maps/x.tif"))
-    assert storage.split_gcs("gs://b/a/b.json") == ("b", "a/b.json")
-    with pytest.raises(ValueError, match="not a gs://"):
-        storage.split_gcs("/tmp/x")
+    assert storage.split_remote("s3://b/a/b.json") == ("b", "a/b.json")
+    with pytest.raises(ValueError, match="not an s3://"):
+        storage.split_remote("/tmp/x")
     with pytest.raises(ValueError, match="no bucket"):
-        storage.split_gcs("gs:///x")
+        storage.split_remote("s3:///x")
 
 
 def test_local_storage_round_trip(tmp_path: Path) -> None:
@@ -102,15 +64,15 @@ def test_local_storage_round_trip(tmp_path: Path) -> None:
     assert not list(tmp_path.rglob("*.part"))
 
 
-def test_gcs_storage_round_trip(gcs: dict[str, bytes], tmp_path: Path) -> None:
-    storage.write_text("gs://b/runs/r.json", '{"a": 1}')
-    assert gcs["b/runs/r.json"] == b'{"a": 1}'
-    assert storage.exists("gs://b/runs/r.json")
-    assert not storage.exists("gs://b/nope")
+def test_s3_storage_round_trip(s3: dict[str, bytes], tmp_path: Path) -> None:
+    storage.write_text("s3://b/runs/r.json", '{"a": 1}')
+    assert s3["b/runs/r.json"] == b'{"a": 1}'
+    assert storage.exists("s3://b/runs/r.json")
+    assert not storage.exists("s3://b/nope")
     src = tmp_path / "m.pt"
     src.write_bytes(b"weights")
-    storage.upload(src, "gs://b/models/m.pt")
-    assert storage.download("gs://b/models/m.pt", tmp_path / "back.pt").read_bytes() == b"weights"
+    storage.upload(src, "s3://b/models/m.pt")
+    assert storage.download("s3://b/models/m.pt", tmp_path / "back.pt").read_bytes() == b"weights"
 
 
 # ----------------------------------------------------------------- discovery
@@ -186,14 +148,14 @@ def scenes(
     return refs, fetched
 
 
-def test_find(gcs: dict[str, bytes], tmp_path: Path) -> None:
+def test_find(s3: dict[str, bytes], tmp_path: Path) -> None:
     for key in ("maps/A/water_m-v1.json", "maps/A/water_m-v1.tif", "maps/B/x.json", "mapsx/y.json"):
-        storage.write_text(f"gs://b/{key}", "{}")
+        storage.write_text(f"s3://b/{key}", "{}")
         (tmp_path / key).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / key).write_text("{}")
-    assert storage.find("gs://b/maps", ".json") == [
-        "gs://b/maps/A/water_m-v1.json",
-        "gs://b/maps/B/x.json",
+    assert storage.find("s3://b/maps", ".json") == [
+        "s3://b/maps/A/water_m-v1.json",
+        "s3://b/maps/B/x.json",
     ]  # not mapsx/: the prefix is a directory
     assert storage.find(tmp_path / "maps", ".json") == [
         str(tmp_path / "maps/A/water_m-v1.json"),
@@ -202,40 +164,40 @@ def test_find(gcs: dict[str, bytes], tmp_path: Path) -> None:
 
 
 def test_scene_paths(tmp_path: Path) -> None:
-    job = cloud.Job(model="m", out="gs://b/out")
+    job = cloud.Job(model="m", out="s3://b/out")
     tif, js = cloud.scene_paths(job, "S1", "models:/floodintel-unet-vv/3")
-    assert js == "gs://b/out/maps/S1/water_floodintel-unet-vv-v3.json"
+    assert js == "s3://b/out/maps/S1/water_floodintel-unet-vv-v3.json"
     assert tif.endswith("water_floodintel-unet-vv-v3.tif")
     # a model published from a file: its slashes must not become directories
     _, js = cloud.scene_paths(job, "S1", "data/models/unet_vv_seed1.pt")
-    assert js == "gs://b/out/maps/S1/water_data_models_unet_vv_seed1.pt.json"
+    assert js == "s3://b/out/maps/S1/water_data_models_unet_vv_seed1.pt.json"
 
 
-def test_publish_model_records_its_version(gcs: dict[str, bytes], tiny_model: str) -> None:
-    meta = cloud.publish_model(tiny_model, "gs://b/models/m/3", "models:/m/3")
+def test_publish_model_records_its_version(s3: dict[str, bytes], tiny_model: str) -> None:
+    meta = cloud.publish_model(tiny_model, "s3://b/models/m/3", "models:/m/3")
     assert meta["model_resolved"] == "models:/m/3"
-    assert cloud.model_resolved("gs://b/models/m/3") == "models:/m/3"
-    assert gcs["b/models/m/3/model.pt"] == Path(tiny_model).read_bytes()
+    assert cloud.model_resolved("s3://b/models/m/3") == "models:/m/3"
+    assert s3["b/models/m/3/model.pt"] == Path(tiny_model).read_bytes()
 
 
 def test_run_maps_reuses_and_reports(
-    gcs: dict[str, bytes],
+    s3: dict[str, bytes],
     tiny_model: str,
     client: Client,
     scenes: tuple[list[dict[str, str]], list[str]],
     tmp_path: Path,
 ) -> None:
     refs, fetched = scenes
-    cloud.publish_model(tiny_model, "gs://b/models/m/3", "models:/m/3")
+    cloud.publish_model(tiny_model, "s3://b/models/m/3", "models:/m/3")
     job = cloud.Job(
-        model="gs://b/models/m/3", out="gs://b", torch_threads=1, work_dir=str(tmp_path)
+        model="s3://b/models/m/3", out="s3://b", torch_threads=1, work_dir=str(tmp_path)
     )
     first = cloud.run(refs, job, client, run_id="r1")
     assert first.counts() == {"mapped": 1, "reused": 0, "gate_failed": 1, "failed": 0}
-    assert "b/maps/ICEYE_GOOD/water_m-v3.tif" in gcs
-    assert "b/maps/ICEYE_BAD/water_m-v3.tif" not in gcs  # rejected: no map, only its summary
-    assert json.loads(gcs["b/maps/ICEYE_BAD/water_m-v3.json"])["mapped"] is False
-    report = json.loads(gcs["b/runs/r1/report.json"])
+    assert "b/maps/ICEYE_GOOD/water_m-v3.tif" in s3
+    assert "b/maps/ICEYE_BAD/water_m-v3.tif" not in s3  # rejected: no map, only its summary
+    assert json.loads(s3["b/maps/ICEYE_BAD/water_m-v3.json"])["mapped"] is False
+    report = json.loads(s3["b/runs/r1/report.json"])
     assert report["counts"]["mapped"] == 1
     assert report["model_resolved"] == "models:/m/3"
     assert not [p for p in tmp_path.iterdir() if p.name.startswith("ICEYE_")]  # scratch removed
@@ -246,16 +208,16 @@ def test_run_maps_reuses_and_reports(
 
 
 def test_failed_scene_is_retried_then_reported(
-    gcs: dict[str, bytes],
+    s3: dict[str, bytes],
     tiny_model: str,
     client: Client,
     scenes: tuple[list[dict[str, str]], list[str]],
     tmp_path: Path,
 ) -> None:
     refs, fetched = scenes
-    cloud.publish_model(tiny_model, "gs://b/models/m/3", "models:/m/3")
+    cloud.publish_model(tiny_model, "s3://b/models/m/3", "models:/m/3")
     job = cloud.Job(
-        model="gs://b/models/m/3", out="gs://b", torch_threads=1, work_dir=str(tmp_path)
+        model="s3://b/models/m/3", out="s3://b", torch_threads=1, work_dir=str(tmp_path)
     )
     broken = {"scene": "ICEYE_BROKEN", "item_url": "https://cat/ICEYE_BROKEN.json"}
     report = cloud.run([refs[0], broken], job, client, run_id="r", retries=1)
@@ -267,7 +229,7 @@ def test_failed_scene_is_retried_then_reported(
 
 
 def test_cloud_map_equals_iceye_map(
-    gcs: dict[str, bytes],
+    s3: dict[str, bytes],
     tiny_model: str,
     client: Client,
     scenes: tuple[list[dict[str, str]], list[str]],
@@ -278,9 +240,9 @@ def test_cloud_map_equals_iceye_map(
     """Same scene, same model, same tiling: the cloud job's GeoTIFF has the same pixels and
     summary numbers as `floodintel iceye map`."""
     refs, _ = scenes
-    cloud.publish_model(tiny_model, "gs://b/models/m/3", "models:/m/3")
+    cloud.publish_model(tiny_model, "s3://b/models/m/3", "models:/m/3")
     job = cloud.Job(
-        model="gs://b/models/m/3", out="gs://b", torch_threads=1, work_dir=str(tmp_path)
+        model="s3://b/models/m/3", out="s3://b", torch_threads=1, work_dir=str(tmp_path)
     )
     row = cloud.run(refs[:1], job, client, run_id="r").rows[0]
 
@@ -289,7 +251,7 @@ def test_cloud_map_equals_iceye_map(
     assert main(["iceye", "map", str(grd), "--model", tiny_model, "--out", str(local)]) == 0
     summary = json.loads(capsys.readouterr().out)
     cloud_tif = tmp_path / "cloud.tif"
-    cloud_tif.write_bytes(gcs["b/maps/ICEYE_GOOD/water_m-v3.tif"])
+    cloud_tif.write_bytes(s3["b/maps/ICEYE_GOOD/water_m-v3.tif"])
     with rasterio.open(local) as a, rasterio.open(cloud_tif) as b:
         np.testing.assert_array_equal(a.read(), b.read())
     for k in ("water_frac_unet", "water_frac_threshold", "agreement_iou", "tile", "pad"):
@@ -297,7 +259,7 @@ def test_cloud_map_equals_iceye_map(
 
 
 def test_run_is_checked_against_a_profile(
-    gcs: dict[str, bytes],
+    s3: dict[str, bytes],
     tiny_model: str,
     client: Client,
     scenes: tuple[list[dict[str, str]], list[str]],
@@ -310,18 +272,27 @@ def test_run_is_checked_against_a_profile(
     from floodintel import cli, monitoring
 
     refs, _ = scenes
-    cloud.publish_model(tiny_model, "gs://b/models/m/3", "models:/m/3")
+    cloud.publish_model(tiny_model, "s3://b/models/m/3", "models:/m/3")
     job = cloud.Job(
-        model="gs://b/models/m/3", out="gs://b", torch_threads=1, work_dir=str(tmp_path)
+        model="s3://b/models/m/3", out="s3://b", torch_threads=1, work_dir=str(tmp_path)
     )
     rows = cloud.run(refs, job, client, run_id="r").rows
     profile = monitoring.build_profile([r for r in rows if "calibration" in r], "ref")
-    storage.write_text("gs://b/monitoring/profile.json", json.dumps(profile.to_dict()))
-    args = argparse.Namespace(profile="gs://b/monitoring/profile.json", out_prefix="gs://b")
+    storage.write_text("s3://b/monitoring/profile.json", json.dumps(profile.to_dict()))
+    args = argparse.Namespace(profile="s3://b/monitoring/profile.json", out_prefix="s3://b")
 
     out = cli._monitor_run(rows, args, "r")
     assert out["counts"] == {"alert": 0, "warn": 0, "info": 0}
-    assert json.loads(gcs["b/runs/r/monitoring.json"])["scenes"] == len(refs)
+    assert json.loads(s3["b/runs/r/monitoring.json"])["scenes"] == len(refs)
+
+    # `cloud map --status`: the page is made from what the run left in the bucket
+    page = cli._publish_status("s3://b", "r", "s3://site")
+    n_mapped = sum(bool(r.get("mapped")) for r in rows)
+    assert page == {"to": "s3://site", "run_id": "r", "thumbnails": n_mapped}
+    st = json.loads(s3["site/status.json"])
+    assert st["last_run"]["monitoring"]["status"] == "ok"
+    assert st["model"]["version"] == "3"
+    assert all(f"site/{x['thumbnail']}" in s3 for x in st["scenes"])
 
     mapped = next(r for r in rows if r.get("mapped"))
     changed = [
@@ -329,5 +300,19 @@ def test_run_is_checked_against_a_profile(
     ]
     assert cli._monitor_run(changed, args, "r2")["counts"]["alert"] == 1
 
-    missing = argparse.Namespace(profile="gs://b/none.json", out_prefix="gs://b")
+    missing = argparse.Namespace(profile="s3://b/none.json", out_prefix="s3://b")
     assert cli._monitor_run(rows, missing, "r3")["skipped"] == "no profile"
+
+
+def test_s3_errors_other_than_not_found_are_raised(
+    s3: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused request (e.g. 403) must not read as "the file is not there"."""
+    from botocore.exceptions import ClientError
+
+    def refused(**_: str) -> None:
+        raise ClientError({"Error": {"Code": "403"}}, "HeadObject")
+
+    monkeypatch.setattr(storage._client(), "head_object", refused)
+    with pytest.raises(ClientError):
+        storage.exists("s3://b/secret.json")
