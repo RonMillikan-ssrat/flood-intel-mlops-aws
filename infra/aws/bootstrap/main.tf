@@ -1,6 +1,6 @@
 # Step 0, applied once: the bucket that holds the main configuration's Terraform state.
-# Its own state stays local (bootstrap/terraform.tfstate, not committed): it describes one
-# bucket, which can be re-imported (`terraform import`) if the file is lost.
+# Its own state is in that same bucket, under its own key. In a new account the bucket does not
+# exist yet, so the first apply uses local state and then moves it there (docs/aws.md, step 2).
 
 terraform {
   required_version = ">= 1.10" # S3 backend locking without DynamoDB (use_lockfile)
@@ -9,6 +9,12 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.75"
     }
+  }
+  # `terraform init -backend-config=bucket=floodintel-tfstate-<account>`
+  backend "s3" {
+    key          = "bootstrap/terraform.tfstate"
+    region       = "us-east-1"
+    use_lockfile = true
   }
 }
 
