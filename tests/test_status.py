@@ -13,13 +13,30 @@ from PIL import Image
 from rasterio.transform import from_origin
 from s3fake import FakeS3
 
-from floodintel import cli, status, storage
+from floodintel import cli, pictures, status, storage
 
 SCENES = [
     "ICEYE_AAAAAA_20260828T153001Z_1_X44_SC",
     "ICEYE_BBBBBB_20260901T101500Z_2_X44_SCW",
     "ICEYE_CCCCCC_20250101T000000Z_3_X44_SC",
 ]
+
+
+@pytest.fixture(autouse=True)
+def drawn(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """No network: a stand-in for the radar pictures. Returns the GRDs that were asked for."""
+    asked: list[str] = []
+
+    def make_pair(grd: str, tif: Path, radar_out: Path, water_out: Path) -> pictures.Pair:
+        asked.append(grd)
+        assert tif.exists()
+        radar_out.write_bytes(b"radar")
+        water_out.write_bytes(b"water")
+        return pictures.Pair(1200, 900, 89.279, 21.979)
+
+    monkeypatch.setattr(pictures, "radar_url", lambda scene: f"grd of {scene}")
+    monkeypatch.setattr(pictures, "make_pair", make_pair)
+    return asked
 
 
 def write_map(path: Path, water_frac: float) -> None:
@@ -117,7 +134,7 @@ def test_publish_local(tmp_path: Path) -> None:
     run_dir = make_run(tmp_path / "out", "r1", "2026-12-20T10:05:00+00:00")
     to = tmp_path / "site"
     result = status.publish(str(run_dir), str(to), thumbs=2)
-    assert result == {"to": str(to), "run_id": "r1", "thumbnails": 2}
+    assert result == {"to": str(to), "run_id": "r1", "thumbnails": 2, "pictures": 2}
 
     s = json.loads((to / "status.json").read_text())
     assert s["model"] == {
@@ -157,6 +174,49 @@ def test_publish_local(tmp_path: Path) -> None:
         assert (to / name).stat().st_size > 100
 
 
+def test_pictures_and_scores_of_the_newest_scenes(tmp_path: Path, drawn: list[str]) -> None:
+    run_dir = make_run(tmp_path / "out", "r1", "2026-12-20T10:05:00+00:00")
+    report = json.loads((run_dir / "report.json").read_text())
+    unet = {"recall": 0.19, "false_water_rate": 0.0005, "iou": 0.19}
+    report["rows"][1]["accuracy"] = {"version": 1, "unet": unet}
+    report["rows"][0]["accuracy"] = {"version": 1, "error": "URLError: down"}
+    (run_dir / "report.json").write_text(json.dumps(report))
+    to = tmp_path / "site"
+    assert status.publish(str(run_dir), str(to), thumbs=3, pictures=2)["pictures"] == 2
+    assert drawn == [f"grd of {SCENES[1]}", f"grd of {SCENES[0]}"]
+    scenes = json.loads((to / "status.json").read_text())["scenes"]
+    assert scenes[0]["pictures"] == {
+        "radar": f"pictures/{SCENES[1]}-radar.webp",
+        "water": f"pictures/{SCENES[1]}-water.webp",
+        "width": 1200,
+        "height": 900,
+        "lon": 89.279,
+        "lat": 21.979,
+    }
+    assert (to / scenes[0]["pictures"]["water"]).read_bytes() == b"water"
+    assert "pictures" not in scenes[2]
+    assert [s["accuracy"] for s in scenes] == [
+        {"recall": 0.19, "false_water_rate": 0.0005},
+        None,
+        None,
+    ]
+
+
+def test_page_is_published_without_pictures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(scene: str) -> str:
+        raise OSError("open data is down")
+
+    monkeypatch.setattr(pictures, "radar_url", down)
+    run_dir = make_run(tmp_path / "out", "r1", "2026-12-20T10:05:00+00:00")
+    to = tmp_path / "site"
+    assert status.publish(str(run_dir), str(to))["pictures"] == 0
+    scenes = json.loads((to / "status.json").read_text())["scenes"]
+    assert len(scenes) == 3
+    assert not any("pictures" in s for s in scenes)
+
+
 def test_history_is_merged_newest_first(tmp_path: Path) -> None:
     out, to = tmp_path / "out", str(tmp_path / "site")
     status.publish(str(make_run(out, "r1", "2026-12-20T10:05:00+00:00")), to)
@@ -185,6 +245,8 @@ def test_publish_to_s3_sets_types_and_caching(
     assert set(fake.store) == {
         "site/status.json",
         f"site/thumbs/{SCENES[1]}.png",
+        f"site/pictures/{SCENES[1]}-radar.webp",
+        f"site/pictures/{SCENES[1]}-water.webp",
         "site/widget.js",
         "site/widget.css",
         "site/widget.html",
@@ -193,6 +255,8 @@ def test_publish_to_s3_sets_types_and_caching(
     assert types == {
         "status.json": "application/json",
         f"{SCENES[1]}.png": "image/png",
+        f"{SCENES[1]}-radar.webp": "image/webp",
+        f"{SCENES[1]}-water.webp": "image/webp",
         "widget.js": "text/javascript",
         "widget.css": "text/css",
         "widget.html": "text/html",

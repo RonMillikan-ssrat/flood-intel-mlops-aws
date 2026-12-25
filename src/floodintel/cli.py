@@ -427,7 +427,9 @@ def cmd_status_publish(args: argparse.Namespace) -> int:
     from floodintel import status
 
     run_dir = args.run.removesuffix("/report.json").rstrip("/")
-    _emit(status.publish(run_dir, args.to, thumbs=args.thumbnails), args.out)
+    _emit(
+        status.publish(run_dir, args.to, thumbs=args.thumbnails, pictures=args.pictures), args.out
+    )
     return 0
 
 
@@ -739,6 +741,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("run", help="a run's directory, <out>/runs/<id> (local or s3://)")
     sp.add_argument("--to", required=True, help="where the page goes, e.g. s3://<public bucket>")
     sp.add_argument("--thumbnails", type=int, default=6, help="newest mapped scenes to show")
+    sp.add_argument("--pictures", type=int, default=3,
+                    help="how many of those get a radar and a water picture")  # fmt: skip
     out(sp)
     sp.set_defaults(func=cmd_status_publish)
 

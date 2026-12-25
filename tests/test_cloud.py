@@ -288,7 +288,8 @@ def test_run_is_checked_against_a_profile(
     # `cloud map --status`: the page is made from what the run left in the bucket
     page = cli._publish_status("s3://b", "r", "s3://site")
     n_mapped = sum(bool(r.get("mapped")) for r in rows)
-    assert page == {"to": "s3://site", "run_id": "r", "thumbnails": n_mapped}
+    # no pictures: these scenes are not in the open data, which must not stop the page
+    assert page == {"to": "s3://site", "run_id": "r", "thumbnails": n_mapped, "pictures": 0}
     st = json.loads(s3["site/status.json"])
     assert st["last_run"]["monitoring"]["status"] == "ok"
     assert st["model"]["version"] == "3"
