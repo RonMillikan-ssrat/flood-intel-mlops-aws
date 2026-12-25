@@ -15,6 +15,7 @@ import json
 import os
 import uuid
 from dataclasses import asdict, dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -91,6 +92,29 @@ def dn_to_sigma0(dn: NDArray[np.integer], calibration_factor: float) -> F32:
     """Linear σ⁰ from GRD amplitude DN. DN = 0 is no data and becomes NaN."""
     a = dn.astype(np.float32)
     return np.where(a > 0, np.float32(calibration_factor) * a * a, np.nan).astype(np.float32)
+
+
+def estimate_dn_offset(dn: NDArray[np.integer], block: int = 16) -> tuple[float, float]:
+    """The constant that was added to the amplitude in some stripmap GRDs, and a check on it.
+
+    `dn` is a stack of windows (N, H, W) from different parts of a scene. In single-look
+    amplitude, speckle's standard deviation is 0.52 times the mean. With a constant b added it is
+    0.52 * (mean - b), so a line through (local mean, local std) meets zero at b. Returns
+    (b, slope); a slope far from 0.52 means the scene is something else, and b says nothing.
+    """
+    n, h, w = dn.shape
+    h, w = h // block, w // block
+    a = dn[:, : h * block, : w * block].astype(np.float64)
+    a = a.reshape(n, h, block, w, block)
+    mean, std = a.mean((2, 4)).ravel(), a.std((2, 4)).ravel()
+    edges = np.quantile(mean, np.linspace(0.02, 0.98, 25))
+    x, y = [], []
+    for lo, hi in pairwise(edges):
+        inside = (mean >= lo) & (mean <= hi)
+        x.append(np.median(mean[inside]))
+        y.append(np.percentile(std[inside], 20))  # low: blocks of one surface, without edges
+    slope, intercept = np.polyfit(x, y, 1)
+    return float(-intercept / slope), float(slope)
 
 
 def block_mean(power: F32, f: int) -> F32:

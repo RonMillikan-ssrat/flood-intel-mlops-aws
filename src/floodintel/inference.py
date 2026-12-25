@@ -44,6 +44,15 @@ def predict_tiled(
     return out
 
 
+def probability(model: WaterNet, x: torch.Tensor) -> torch.Tensor:
+    """Water probability for a batch (N, 1, H, W). If the model asks for it (`average_turned`),
+    the logits are averaged with those for the images turned by 180 degrees."""
+    logits = model(x)
+    if model.average_turned:
+        logits = (logits + model(x.flip(2, 3)).flip(2, 3)) / 2
+    return torch.sigmoid(logits)
+
+
 def unet_tile_fn(model: WaterNet) -> TileFn:
     """Wrap a U-Net as a TileFn: reflect-pad to a multiple of 2**depth, sigmoid, crop back."""
     m = model.multiple
@@ -52,8 +61,8 @@ def unet_tile_fn(model: WaterNet) -> TileFn:
     def fn(x: NDArray[np.float32]) -> NDArray[np.float32]:
         h, w = x.shape
         xp = np.pad(x, ((0, (-h) % m), (0, (-w) % m)), mode="reflect")
-        logits = model(torch.from_numpy(np.ascontiguousarray(xp))[None, None])
-        return torch.sigmoid(logits)[0, 0, :h, :w].numpy().astype(np.float32)
+        prob = probability(model, torch.from_numpy(np.ascontiguousarray(xp))[None, None])
+        return prob[0, 0, :h, :w].numpy().astype(np.float32)
 
     return fn
 
@@ -84,5 +93,5 @@ def predict_chips(
     out = []
     for i in range(0, len(x_scaled), batch):
         t = torch.from_numpy(np.ascontiguousarray(x_scaled[i : i + batch])[:, None])
-        out.append(torch.sigmoid(model(t))[:, 0].numpy())
+        out.append(probability(model, t)[:, 0].numpy())
     return np.concatenate(out).astype(np.float32)

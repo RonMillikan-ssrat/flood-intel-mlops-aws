@@ -55,6 +55,7 @@ class UNet(nn.Module):
         self.head = nn.Conv2d(ch[0], 1, 1)
 
     min_pad = 0  # tiled inference uses the configured `pad` as it is
+    average_turned = False  # see `inference.probability`
 
     @property
     def multiple(self) -> int:

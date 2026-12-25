@@ -7,11 +7,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import rasterio
 
 from floodintel import iceye_chips
 from floodintel.accuracy import NOT_SCORED, WATER, Bounds, Raster
 from floodintel.config import IceyeConfig
-from floodintel.iceye import GrdMetadata, calibrate
+from floodintel.iceye import GrdMetadata, calibrate, estimate_dn_offset
 from floodintel.iceye_chips import SIZE, SceneChips
 
 
@@ -27,8 +28,8 @@ def all_water(url: str, box: Bounds) -> Raster | None:
 def test_the_packaged_list() -> None:
     scenes = iceye_chips.listed()
     by_split = {s: [c for c in scenes if c.split == s] for s in ("train", "valid", "test")}
-    assert {s: len(c) for s, c in by_split.items()} == {"train": 22, "valid": 4, "test": 7}
-    assert len({c.scene for c in scenes}) == 33  # no scene in two splits
+    assert {s: len(c) for s, c in by_split.items()} == {"train": 107, "valid": 12, "test": 7}
+    assert len({c.scene for c in scenes}) == 126  # no scene in two splits
     for c in scenes:
         # chips of one scene must not overlap
         corners = np.array(c.corners)
@@ -53,6 +54,29 @@ def test_a_window_equals_the_calibrated_scene(
     r, c = corner
     window = iceye_chips.read_window(grd, GrdMetadata.read(grd), r, c, 64, IceyeConfig())
     np.testing.assert_allclose(window, whole[r : r + 64, c : c + 64], rtol=1e-4)
+
+
+def test_the_constant_in_stripmap_amplitudes_is_found_and_removed(
+    make_grd: Callable[..., Path],
+) -> None:
+    offset = 5000
+    sigma0 = np.full((256, 512), 10 ** (-8 / 10))
+    sigma0[:, 128:256] = 10 ** (-14 / 10)
+    sigma0[:, 256:] = 10 ** (-11 / 10)
+    plain = make_grd(sigma0=sigma0, spacing=2.5, name="plain.tif")
+    with rasterio.open(plain) as src:
+        dn = src.read(1)
+    shifted = make_grd(dn=(dn + offset).astype(np.uint16), spacing=2.5, name="shifted.tif")
+
+    found, slope = estimate_dn_offset((dn + offset)[None])
+    assert found == pytest.approx(offset, abs=0.1 * np.median(dn))
+    assert slope == pytest.approx(0.52, abs=0.05)
+
+    meta = GrdMetadata.read(plain)
+    args = (0, 0, 64, IceyeConfig())
+    want = iceye_chips.read_offset_window(plain, meta, *args, 0.0)
+    got = iceye_chips.read_offset_window(shifted, meta, *args, offset)
+    np.testing.assert_allclose(got, want, atol=0.05)
 
 
 def test_cut(make_grd: Callable[..., Path]) -> None:

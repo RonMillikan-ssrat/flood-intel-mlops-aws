@@ -14,7 +14,7 @@ from floodintel import iceye_chips, resunet, train_joint
 from floodintel.cli import main
 from floodintel.config import JointTrainConfig
 from floodintel.iceye_chips import IceyeChips
-from floodintel.inference import water_probability
+from floodintel.inference import probability, water_probability
 from floodintel.model import ModelCard, load_checkpoint, save_checkpoint
 from floodintel.resunet import ResUNet
 from floodintel.scaling import DbScaling
@@ -201,6 +201,23 @@ def test_cli(
     assert json.loads(capsys.readouterr().out)["model_path"] == model
     assert main(["evaluate-iceye", "--model", model]) == 0
     assert set(json.loads(capsys.readouterr().out)) >= {"T", "iceye", "split"}
+
+
+def test_prediction_does_not_depend_on_which_way_up_the_image_is(net: ResUNet) -> None:
+    x = torch.from_numpy(np.random.default_rng(0).random((1, 1, 64, 64), np.float32))
+    with torch.no_grad():
+        turned = probability(net, x.flip(2, 3)).flip(2, 3)
+        torch.testing.assert_close(probability(net, x), turned)
+
+
+def test_scoring_applies_the_brightness_offset_of_a_scene(net: ResUNet) -> None:
+    db = np.random.default_rng(0).normal(-9, 3, (2, 64, 64)).astype(np.float32)
+    label = np.random.default_rng(1).integers(0, 2, db.shape).astype(np.uint8)
+    plain = train_joint.LabelledChips("a", db, label, iceye=True)
+    bright = train_joint.LabelledChips("a", db + 40, label, iceye=True, offset_db=-40.0)
+    want = train_joint.counts_by_source(net, CARD, [plain], [0.4, 0.5])
+    got = train_joint.counts_by_source(net, CARD, [bright], [0.4, 0.5])
+    assert got == want
 
 
 def test_tiles_get_the_context_this_network_needs(

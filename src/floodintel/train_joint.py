@@ -115,7 +115,7 @@ def counts_by_source(
     """For each source, its areas (accuracy.COUNTS, km2) at each cut-off."""
     out: dict[str, list[dict[str, float]]] = {}
     for s in sources:
-        prob = predict_chips(model, card.scaling.apply(s.db))
+        prob = predict_chips(model, card.scaling.apply(s.db + np.float32(s.offset_db)))
         valid = np.isfinite(s.db)
         out[s.name] = [add([count(prob > c, valid, s.label)], _PIXEL_KM2) for c in cut_offs]
     return out
