@@ -15,9 +15,12 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from floodintel.resunet import ResUNet
 from floodintel.scaling import DbScaling
 
-CHECKPOINT_FORMAT = 1
+# 1: UNet, the only architecture until 0.4.0 (still written for it, so old releases can read it)
+# 2: the card names the architecture
+CHECKPOINT_FORMATS = (1, 2)
 
 
 def _block(cin: int, cout: int) -> nn.Sequential:
@@ -51,6 +54,8 @@ class UNet(nn.Module):
         self.dec = nn.ModuleList([_block(2 * ch[i], ch[i]) for i in reversed(range(depth))])
         self.head = nn.Conv2d(ch[0], 1, 1)
 
+    min_pad = 0  # tiled inference uses the configured `pad` as it is
+
     @property
     def multiple(self) -> int:
         """Input height and width must be multiples of this."""
@@ -71,33 +76,49 @@ class UNet(nn.Module):
         return out
 
 
+WaterNet = UNet | ResUNet  # what a checkpoint can hold
+
+
 @dataclass(frozen=True)
 class ModelCard:
     """What a checkpoint promises about how to use the weights."""
 
-    base_channels: int
+    base_channels: int  # of a "unet"; unused by a "resunet18"
     depth: int
     scaling: DbScaling
     cut_off: float
     best_epoch: int | None = None
+    arch: str = "unet"  # or "resunet18"
+
+    def build(self) -> WaterNet:
+        """A network of this card's shape, not trained."""
+        if self.arch == "unet":
+            return UNet(base=self.base_channels, depth=self.depth)
+        if self.arch == "resunet18":
+            return ResUNet(self.scaling.hi - self.scaling.lo)
+        raise ValueError(f"unknown architecture {self.arch!r}")
 
 
-def save_checkpoint(path: str | Path, model: UNet, card: ModelCard) -> None:
+def save_checkpoint(path: str | Path, model: WaterNet, card: ModelCard) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fields = asdict(card)
+    if card.arch == "unet":
+        del fields["arch"]
     payload: dict[str, Any] = {
-        "format": CHECKPOINT_FORMAT,
-        "card": {**asdict(card), "scaling": asdict(card.scaling)},
+        "format": 1 if card.arch == "unet" else 2,
+        "card": fields,
         "state_dict": model.state_dict(),
     }
     torch.save(payload, path)
 
 
-def load_checkpoint(path: str | Path) -> tuple[UNet, ModelCard]:
+def load_checkpoint(path: str | Path) -> tuple[WaterNet, ModelCard]:
     """Load weights and card; the model is returned in eval mode on CPU."""
     payload = torch.load(path, map_location="cpu", weights_only=True)
-    if payload.get("format") != CHECKPOINT_FORMAT:
+    if payload.get("format") not in CHECKPOINT_FORMATS:
         raise ValueError(
-            f"{path}: checkpoint format {payload.get('format')!r}, expected {CHECKPOINT_FORMAT}"
+            f"{path}: checkpoint format {payload.get('format')!r}, expected one of "
+            f"{CHECKPOINT_FORMATS}"
         )
     c = payload["card"]
     card = ModelCard(
@@ -106,8 +127,9 @@ def load_checkpoint(path: str | Path) -> tuple[UNet, ModelCard]:
         scaling=DbScaling(**c["scaling"]),
         cut_off=float(c["cut_off"]),
         best_epoch=c.get("best_epoch"),
+        arch=str(c.get("arch", "unet")),
     )
-    model = UNet(base=card.base_channels, depth=card.depth)
+    model = card.build()
     model.load_state_dict(payload["state_dict"])
     model.eval()
     return model, card

@@ -59,7 +59,8 @@ def map_scene(
         "model": model_label,
         "model_resolved": model_resolved,
         "tile": cfg.tile,
-        "pad": cfg.pad,
+        "pad": cfg.pad,  # as configured; `pad_used` is what the model needed
+        "pad_used": max(cfg.pad, model.min_pad),
         "spacing_m": list(scene.spacing_m),
         "looks": scene.looks,
         "incidence_deg": [float(scene.incidence_deg[0]), float(scene.incidence_deg[-1])],

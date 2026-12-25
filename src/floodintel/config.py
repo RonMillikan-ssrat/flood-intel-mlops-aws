@@ -42,6 +42,38 @@ class TrainConfig:
 
 
 @dataclass(frozen=True)
+class JointTrainConfig:
+    """Training one network on Sen1Floods11 and ICEYE chips together (ADR 0013)."""
+
+    data_dir: str = "data/sen1floods11"
+    iceye_dir: str = "data/iceye_chips"
+    weights_path: str = "data/models/resnet18_imagenet.pth"  # downloaded if missing
+    model_path: str = "data/models/resunet18_joint.pt"
+    epochs: int = 24
+    batch: int = 8
+    sen1floods11_repeat: int = 2  # each flood-labelled chip this often per epoch
+    lr: float = 5e-4  # peak learning rate of the new layers
+    lr_pretrained: float = 1e-4  # and of the pretrained encoder
+    weight_decay: float = 1e-3
+    warm_up: float = 0.1  # share of the steps with rising learning rate
+    average: float = 0.005  # weight of the newest step in the averaged weights that are kept
+    # Random brightness of ICEYE chips: an offset and a trend along range, standard deviations in
+    # dB. Scan-mode brightness is not comparable between scenes (docs/accuracy.md).
+    offset_db: float = 3.0
+    trend_db: float = 1.5
+    clip_db: tuple[float, float] = (-28.0, 6.0)  # input scaling: covers both sensors
+    bfloat16: bool = True  # about twice as fast on CPUs with AMX
+    seed: int = 0
+    threads: int | None = None
+    max_chips: int | None = None  # per split and per scene, for quick runs
+
+    def __post_init__(self) -> None:
+        for name in ("epochs", "batch", "sen1floods11_repeat"):
+            if getattr(self, name) < 1:
+                raise ValueError(f"{name} must be >= 1")
+
+
+@dataclass(frozen=True)
 class IceyeConfig:
     """Calibrating and mapping an ICEYE GRD. Defaults match notebook 03, except `pad`."""
 
