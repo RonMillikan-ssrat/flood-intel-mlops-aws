@@ -119,6 +119,9 @@ class ResUNet(nn.Module):
     # sees much further than v1's: with 64 px, up to 13% of the pixels along tile edges changed
     # class in ICEYE scenes, with 256 up to 2%, with 512 about as many as in mid-tile (0.1%).
     min_pad = 512
+    # Average with the prediction for the image turned by 180 degrees: on the valid scenes this
+    # cut the dry land marked as water from 5.0% to 4.2%, for twice the network time (ADR 0014).
+    average_turned = True
 
     def __init__(self, db_range: float) -> None:
         super().__init__()

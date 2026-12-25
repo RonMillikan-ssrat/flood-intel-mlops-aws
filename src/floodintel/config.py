@@ -49,9 +49,9 @@ class JointTrainConfig:
     iceye_dir: str = "data/iceye_chips"
     weights_path: str = "data/models/resnet18_imagenet.pth"  # downloaded if missing
     model_path: str = "data/models/resunet18_joint.pt"
-    epochs: int = 24
+    epochs: int = 14
     batch: int = 8
-    sen1floods11_repeat: int = 2  # each flood-labelled chip this often per epoch
+    sen1floods11_repeat: int = 4  # each flood-labelled chip this often per epoch
     lr: float = 5e-4  # peak learning rate of the new layers
     lr_pretrained: float = 1e-4  # and of the pretrained encoder
     weight_decay: float = 1e-3

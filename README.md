@@ -78,8 +78,8 @@ uv run floodintel train --register                 # VV U-Net (~47 min on 4 CPUs
 uv run floodintel model check --model models:/floodintel-unet-vv@challenger  # smoke test, no data
 uv run floodintel registry promote                 # model check, then champion only if clearly better
 uv run floodintel evaluate --model models:/floodintel-unet-vv@champion
-uv run floodintel data iceye-chips                 # labelled ICEYE chips (ADR 0013), ~20 min, 3 GB
-uv run floodintel train-joint                      # Sentinel-1 and ICEYE together, ~1 h on 4 CPUs with AMX
+uv run floodintel data iceye-chips                 # labelled ICEYE chips (ADR 0013), ~1 h, 7 GB
+uv run floodintel train-joint                      # Sentinel-1 and ICEYE together, ~1.5 h on 4 CPUs with AMX
 uv run floodintel evaluate-iceye --model data/models/resunet18_joint.pt
 uv run floodintel iceye check <GRD.tif>            # calibration gates; exit 3 if a scene fails
 uv run floodintel iceye map <GRD.tif> --model models:/floodintel-unet-vv@champion --out water.tif

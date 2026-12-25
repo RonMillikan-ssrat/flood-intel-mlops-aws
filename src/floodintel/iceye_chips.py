@@ -17,6 +17,11 @@ How the list was made (2026-12-24):
   Caspian shore has moved since the maps were made).
 - Splits are by region, never within a scene. Test holds the five scenes shown on the website
   and TUR3VK and TUR6P7, which overlap one of them.
+- Stripmap scenes (93, added 2026-12-25 in ADR 0014; the pipeline does not map them): one per half
+  degree of the catalog, without polar ones and without those within about 200 km of a test
+  scene (or of the New Zealand valid scene). In 72 of them a constant had been added to the
+  amplitudes; `dn_offset` holds it, measured with `iceye.estimate_dn_offset`. Their chips are
+  drawn uniformly. Nine dry training scenes got up to 80 more chips each.
 - Chips do not overlap within a scene. Valid and test chips are drawn uniformly, so their
   scores estimate the scenes'. In the training scenes up to half the chips were first drawn
   among those with 3-97% water, because shorelines are rare in a uniform draw.
@@ -33,7 +38,7 @@ import os
 import uuid
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import resources
 from pathlib import Path
 
@@ -73,6 +78,9 @@ class SceneChips:
     folder: str
     split: Split
     corners: tuple[tuple[int, int], ...]
+    # The constant in this scene's amplitudes (`iceye.estimate_dn_offset`), 0 if there is none.
+    # None: a scan-mode scene, read as the mapping pipeline reads it.
+    dn_offset: float | None = None
 
     @property
     def url(self) -> str:
@@ -93,15 +101,16 @@ class IceyeChips:
 def listed(splits: Iterable[Split] = SPLITS) -> list[SceneChips]:
     """The packaged chip list, by scene, in file order."""
     wanted = set(splits)
-    scenes: dict[str, tuple[str, Split, list[tuple[int, int]]]] = {}
+    scenes: dict[str, tuple[str, Split, float | None, list[tuple[int, int]]]] = {}
     path = resources.files("floodintel") / "data" / "iceye_chips.csv"
     with path.open() as f:
         for row in csv.DictReader(f):
             split: Split = row["split"]  # type: ignore[assignment]
             if split in wanted:
-                entry = scenes.setdefault(row["scene"], (row["folder"], split, []))
-                entry[2].append((int(row["row"]), int(row["col"])))
-    return [SceneChips(s, folder, split, tuple(c)) for s, (folder, split, c) in scenes.items()]
+                offset = float(row["dn_offset"]) if row["dn_offset"] else None
+                entry = scenes.setdefault(row["scene"], (row["folder"], split, offset, []))
+                entry[3].append((int(row["row"]), int(row["col"])))
+    return [SceneChips(s, f, split, tuple(c), o) for s, (f, split, o, c) in scenes.items()]
 
 
 def read_window(
@@ -119,6 +128,25 @@ def read_window(
     power = power[row - r0 : row - r0 + size, col - c0 : col - c0 + size]
     with np.errstate(divide="ignore", invalid="ignore"):
         return np.asarray(10 * np.log10(power), dtype=np.float32)
+
+
+def read_offset_window(
+    grd: str | Path, meta: GrdMetadata, row: int, col: int, size: int, cfg: IceyeConfig,
+    dn_offset: float,
+) -> NDArray[np.float32]:  # fmt: skip
+    """`read_window` for a stripmap scene with a constant in its amplitudes.
+
+    The constant is taken off the block means and not off the pixels, because noise puts single
+    pixels below it. In a scene without the constant (0), DN 0 is a dark pixel, not no data.
+    The level is arbitrary: `train_joint.from_iceye` sets it.
+    """
+    f, _ = multilook_factors(meta.spacing_range_m, cfg.target_spacing_m, cfg.target_looks)
+    with rasterio.Env(**_GDAL), rasterio.open(grd) as src:
+        dn = src.read(1, window=Window(col * f, row * f, size * f, size * f)).astype(np.float32)
+    if dn_offset:
+        dn[dn == 0] = np.nan
+    amplitude = np.maximum(block_mean(dn - np.float32(dn_offset), f), 1.0)
+    return np.asarray(20 * np.log10(amplitude), dtype=np.float32)
 
 
 def cut(
@@ -139,7 +167,10 @@ def cut(
 
     def one(corner: tuple[int, int]) -> tuple[NDArray[np.float32], NDArray[np.uint8]]:
         row, col = corner
-        db = read_window(src, meta, row, col, size, cfg)
+        if item.dn_offset is None:
+            db = read_window(src, meta, row, col, size, cfg)
+        else:
+            db = read_offset_window(src, meta, row, col, size, cfg, item.dn_offset)
         if db.shape != (size, size):
             raise ValueError(f"{item.scene}: chip at {corner} reaches outside the scene")
         ref = Reference(grid, read, window=(row, col, size, size))
@@ -172,7 +203,7 @@ def download(
     total = 0
     for item in listed(splits):
         if max_per_scene:
-            item = SceneChips(item.scene, item.folder, item.split, item.corners[:max_per_scene])
+            item = replace(item, corners=item.corners[:max_per_scene])
         total += len(item.corners)
         dst = chip_path(data_dir, item.scene)
         if dst.exists():

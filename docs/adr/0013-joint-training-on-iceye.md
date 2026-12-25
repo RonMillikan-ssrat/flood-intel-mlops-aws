@@ -1,6 +1,6 @@
 # ADR 0013: Train on Sentinel-1 and ICEYE together
 
-- **Status:** Proposed
+- **Status:** Proposed; training data and length changed by [ADR 0014](0014-stripmap-scenes-for-training.md)
 - **Date:** 2026-12-25
 
 ## Context

@@ -63,7 +63,8 @@ The six maps in the AWS bucket on 2026-12-24:
 Scoring took 10 to 64 s a scene and up to 4.2 GB of memory (three at a time on 4 cores).
 
 A model trained on ICEYE scenes as well, not in use yet, is compared with v1 on five of these
-scenes in [ADR 0013](adr/0013-joint-training-on-iceye.md).
+scenes in [ADR 0013](adr/0013-joint-training-on-iceye.md), and its successor in
+[ADR 0014](adr/0014-stripmap-scenes-for-training.md).
 
 ## Sources
 
