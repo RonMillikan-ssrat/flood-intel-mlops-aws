@@ -36,7 +36,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from floodintel.inference import water_probability
-from floodintel.model import ModelCard, UNet
+from floodintel.model import ModelCard, WaterNet
 
 # vv_db, tile, pad -> probability
 ProbFn = Callable[[NDArray[np.float32], int, int], NDArray[np.float32]]
@@ -168,7 +168,7 @@ def run_checks(
 
 
 def check_model(
-    model: UNet, card: ModelCard, tile: int = 1024, pad: int = 32, behaviour: bool = True
+    model: WaterNet, card: ModelCard, tile: int = 1024, pad: int = 32, behaviour: bool = True
 ) -> ModelCheckReport:
     """`run_checks` for a U-Net, through the same `water_probability` the ICEYE map uses."""
 

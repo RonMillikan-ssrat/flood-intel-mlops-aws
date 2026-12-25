@@ -8,7 +8,7 @@ import numpy as np
 
 from floodintel.inference import predict_chips
 from floodintel.metrics import BootstrapResult, bootstrap_iou_diff, chip_counts, iou
-from floodintel.model import ModelCard, UNet
+from floodintel.model import ModelCard, WaterNet
 from floodintel.sen1floods11 import ChipStack, Split
 from floodintel.threshold import ThresholdModel
 
@@ -40,7 +40,7 @@ class Evaluation:
 
 
 def evaluate(
-    model: UNet,
+    model: WaterNet,
     card: ModelCard,
     threshold: ThresholdModel,
     data: ChipStack,
@@ -85,8 +85,8 @@ def evaluate(
 
 
 def compare_models(
-    challenger: tuple[UNet, ModelCard],
-    champion: tuple[UNet, ModelCard],
+    challenger: tuple[WaterNet, ModelCard],
+    champion: tuple[WaterNet, ModelCard],
     data: ChipStack,
     split: Split = "test",
     n_resamples: int = 2000,
@@ -100,7 +100,7 @@ def compare_models(
         raise ValueError(f"no chips in split {split!r}")
     vv, lab, mask = data.vv[idx], data.label[idx], data.valid[idx]
 
-    def masks(m: tuple[UNet, ModelCard]) -> np.ndarray:
+    def masks(m: tuple[WaterNet, ModelCard]) -> np.ndarray:
         model, card = m
         return predict_chips(model, card.scaling.apply(vv)) > card.cut_off
 

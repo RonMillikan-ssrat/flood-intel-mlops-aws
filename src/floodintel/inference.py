@@ -13,7 +13,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from floodintel.model import UNet
+from floodintel.model import WaterNet
 from floodintel.scaling import DbScaling
 
 TileFn = Callable[[NDArray[np.float32]], NDArray[np.float32]]
@@ -44,7 +44,7 @@ def predict_tiled(
     return out
 
 
-def unet_tile_fn(model: UNet) -> TileFn:
+def unet_tile_fn(model: WaterNet) -> TileFn:
     """Wrap a U-Net as a TileFn: reflect-pad to a multiple of 2**depth, sigmoid, crop back."""
     m = model.multiple
 
@@ -59,10 +59,17 @@ def unet_tile_fn(model: UNet) -> TileFn:
 
 
 def water_probability(
-    model: UNet, scaling: DbScaling, vv_db: NDArray[np.floating], tile: int = 1024, pad: int = 32
+    model: WaterNet,
+    scaling: DbScaling,
+    vv_db: NDArray[np.floating],
+    tile: int = 1024,
+    pad: int = 32,
 ) -> NDArray[np.float32]:
-    """Water probability per pixel for a VV dB image. NaN pixels get probability NaN."""
+    """Water probability per pixel for a VV dB image. NaN pixels get probability NaN.
+
+    `pad` is raised to the model's own minimum, `model.min_pad`."""
     model.eval()
+    pad = max(pad, model.min_pad)
     prob = predict_tiled(scaling.apply(vv_db), unet_tile_fn(model), tile=tile, pad=pad)
     prob[~np.isfinite(vv_db)] = np.nan
     return prob
@@ -70,7 +77,7 @@ def water_probability(
 
 @torch.no_grad()
 def predict_chips(
-    model: UNet, x_scaled: NDArray[np.float32], batch: int = 8
+    model: WaterNet, x_scaled: NDArray[np.float32], batch: int = 8
 ) -> NDArray[np.float32]:
     """Probabilities for a stack of already-scaled chips (N, H, W), as in notebook 02."""
     model.eval()

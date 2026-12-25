@@ -1,8 +1,11 @@
 """Command-line interface: `floodintel <command>`.
 
     floodintel data download            fetch Sen1Floods11 chips
+    floodintel data iceye-chips         cut labelled training chips from ICEYE open data
     floodintel baseline                 tune the VV threshold on train, score it on test
     floodintel train [--config F]       train the U-Net (≈47 min on 4 CPU cores)
+    floodintel train-joint              train on Sen1Floods11 and ICEYE chips together
+    floodintel evaluate-iceye --model F accuracy on the ICEYE test chips
     floodintel evaluate --model F       U-Net vs threshold on the test split
     floodintel iceye check GRD...       calibration gates, no full read
     floodintel iceye map GRD --model F  calibrate, run both methods, write a GeoTIFF
@@ -91,6 +94,58 @@ def cmd_data_download(args: argparse.Namespace) -> int:
 
     n = sen1floods11.download(args.data_dir, max_per_split=args.max_chips)
     _emit({"data_dir": args.data_dir, "chips": n}, None)
+    return 0
+
+
+def cmd_data_iceye_chips(args: argparse.Namespace) -> int:
+    from floodintel import iceye_chips
+
+    n = iceye_chips.download(args.iceye_dir, max_per_scene=args.max_chips)
+    _emit({"iceye_dir": args.iceye_dir, "chips": n}, None)
+    return 0
+
+
+def cmd_train_joint(args: argparse.Namespace) -> int:
+    from floodintel import iceye_chips, sen1floods11
+    from floodintel.config import JointTrainConfig, load_config
+    from floodintel.train_joint import train_joint
+
+    cfg = load_config(
+        JointTrainConfig,
+        args.config,
+        data_dir=args.data_dir,
+        iceye_dir=args.iceye_dir,
+        model_path=args.model,
+        epochs=args.epochs,
+        seed=args.seed,
+    )
+    data = sen1floods11.load(cfg.data_dir, ("train", "valid"), cfg.max_chips)
+    chips = iceye_chips.load(cfg.iceye_dir, ("train", "valid"), cfg.max_chips)
+    res = train_joint(cfg, data, chips)
+    _emit(
+        {
+            "model_path": cfg.model_path,
+            "cut_off": res.card.cut_off,
+            "valid": res.valid,
+            "cut_sweep": res.cut_sweep,
+            "minutes": res.minutes,
+            "history": res.history,
+        },
+        args.out,
+    )
+    return 0
+
+
+def cmd_evaluate_iceye(args: argparse.Namespace) -> int:
+    from floodintel import iceye_chips
+    from floodintel.train_joint import evaluate_iceye
+
+    resolved = _pinned(args.model)
+    model, card = _load_model(resolved)
+    chips = iceye_chips.load(args.iceye_dir, (args.split,))
+    result = evaluate_iceye(model, card, chips)
+    head = {"model": args.model, "model_resolved": resolved, "split": args.split}
+    _emit({**head, **result}, args.out)
     return 0
 
 
@@ -518,6 +573,11 @@ def build_parser() -> argparse.ArgumentParser:
     dl.add_argument("--max-chips", type=int, help="first N chips per split only")
     dl.set_defaults(func=cmd_data_download)
 
+    di = d.add_parser("iceye-chips", help="cut labelled ICEYE chips out of the open data")
+    di.add_argument("--iceye-dir", default="data/iceye_chips")
+    di.add_argument("--max-chips", type=int, help="first N chips per scene only")
+    di.set_defaults(func=cmd_data_iceye_chips)
+
     b = sub.add_parser("baseline", help="tune the VV threshold on train, score on test")
     data_dir(b)
     out(b)
@@ -535,6 +595,23 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--experiment", default="unet-vv-train", help="MLflow experiment name")
     out(t)
     t.set_defaults(func=cmd_train)
+
+    tj = sub.add_parser("train-joint", help="train on Sen1Floods11 and ICEYE chips together")
+    tj.add_argument("--config", help="TOML file with JointTrainConfig fields")
+    tj.add_argument("--data-dir")
+    tj.add_argument("--iceye-dir")
+    tj.add_argument("--model", help="checkpoint path to write")
+    tj.add_argument("--epochs", type=int)
+    tj.add_argument("--seed", type=int)
+    out(tj)
+    tj.set_defaults(func=cmd_train_joint)
+
+    ei = sub.add_parser("evaluate-iceye", help="permanent-water scores on ICEYE chips")
+    ei.add_argument("--model", required=True)
+    ei.add_argument("--iceye-dir", default="data/iceye_chips")
+    ei.add_argument("--split", default="test", choices=["train", "valid", "test"])
+    out(ei)
+    ei.set_defaults(func=cmd_evaluate_iceye)
 
     e = sub.add_parser("evaluate", help="U-Net vs threshold on a split (default: test)")
     data_dir(e)
