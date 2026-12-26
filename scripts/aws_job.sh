@@ -13,10 +13,11 @@
 #
 # Settings: AWS_REGION (us-east-1), BUCKET (s3://floodintel-<account>), IMAGE
 # (<account>.dkr.ecr.<region>.amazonaws.com/floodintel/floodintel:<pyproject version>, a release
-# image), MODEL (<bucket>/models/floodintel-unet-vv/1), PROFILE (a monitoring profile, e.g.
-# <bucket>/monitoring/profile.json: the run's scenes are checked against it and
-# runs/<RUN_ID>/monitoring.json written; default: no check), STATUS (where the public status page
-# goes, default s3://floodintel-status-<account>; STATUS= for none).
+# image), MODEL (<bucket>/models/floodintel-resunet-joint2, ADR 0016), PROFILE (a monitoring
+# profile of that model: the run's scenes are checked against it and runs/<RUN_ID>/monitoring.json
+# written; default <bucket>/monitoring/profile-joint2.json for the default MODEL, no check for any
+# other, because a profile describes one model's maps; PROFILE= for none), STATUS (where the public
+# status page goes, default s3://floodintel-status-<account>; STATUS= for none).
 set -euo pipefail
 
 export AWS_REGION=${AWS_REGION:-us-east-1}
@@ -26,8 +27,13 @@ REGISTRY="${ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 # default: the release image of this checkout's version (pushed by the release workflow)
 VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
 IMAGE=${IMAGE:-${REGISTRY}/floodintel/floodintel:${VERSION}}
-MODEL=${MODEL:-${BUCKET}/models/floodintel-unet-vv/1}
-PROFILE=${PROFILE:-}
+DEFAULT_MODEL=${BUCKET}/models/floodintel-resunet-joint2
+MODEL=${MODEL:-$DEFAULT_MODEL}
+if [ "$MODEL" = "$DEFAULT_MODEL" ]; then
+  PROFILE=${PROFILE-${BUCKET}/monitoring/profile-joint2.json}
+else
+  PROFILE=${PROFILE:-}
+fi
 STATUS=${STATUS-s3://floodintel-status-${ACCOUNT}}
 TEMPLATE=floodintel-job
 LOG_GROUP=/floodintel/jobs

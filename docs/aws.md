@@ -85,12 +85,12 @@ row with the same digest as GHCR's.
 
 ```bash
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-floodintel cloud publish-model models:/floodintel-unet-vv@champion \
-  --to s3://floodintel-$ACCOUNT/models/floodintel-unet-vv/1
-aws s3 cp monitoring/profile-backfill1.json s3://floodintel-$ACCOUNT/monitoring/profile.json
+NAME=floodintel-resunet-joint2
+floodintel cloud publish-model resunet18_joint_round2.pt --name $NAME \
+  --to s3://floodintel-$ACCOUNT/models/$NAME
+aws s3 cp monitoring/profile-joint2.json s3://floodintel-$ACCOUNT/monitoring/
 
-PROFILE=s3://floodintel-$ACCOUNT/monitoring/profile.json \
-  scripts/aws_job.sh run --from 2026-08-01 --to 2026-09-30
+scripts/aws_job.sh run --from 2026-08-01 --to 2026-09-30
 ```
 
 `run` prints the job, launches the instance (trying the next zone if one has no spot
@@ -111,27 +111,29 @@ land it marked, per scene and pooled, and flags deserts, where marked water is n
 ([accuracy.md](accuracy.md)). A run over dates that are
 already mapped adds the scores to the existing maps without mapping them again.
 
+### Which model runs, and going back to v1
+
+`aws_job.sh` uses `floodintel-resunet-joint2` with its own monitoring profile since 2026-12-26
+([ADR 0016](adr/0016-switch-to-joint2.md)); before that, v1. The model file is not in the
+repository: it is in the bucket. v1 and its profile stay there too, and so do all its maps. One run
+with v1:
+
+```bash
+MODEL=s3://floodintel-$ACCOUNT/models/floodintel-unet-vv/1 \
+  PROFILE=s3://floodintel-$ACCOUNT/monitoring/profile.json \
+  scripts/aws_job.sh run --from 2026-08-17 --to 2026-09-04
+```
+
+To go back for good, change `DEFAULT_MODEL` and the default `PROFILE` in `scripts/aws_job.sh`.
+
 ### Trying another model next to the current one
 
 A trial run maps dates that are already mapped, with another model. Its maps get their own names
 (`maps/<scene>/water_<name>.tif`), so the current model's stay as they are, and the next ordinary
-run uses the current model again: nothing is switched. With the model of
-[ADR 0014](adr/0014-stripmap-scenes-for-training.md):
-
-```bash
-NAME=floodintel-resunet-joint2
-floodintel cloud publish-model resunet18_joint_round2.pt --name $NAME \
-  --to s3://floodintel-$ACCOUNT/models/$NAME
-aws s3 cp monitoring/profile-joint2.json s3://floodintel-$ACCOUNT/monitoring/
-
-STATUS= MODEL=s3://floodintel-$ACCOUNT/models/$NAME \
-  PROFILE=s3://floodintel-$ACCOUNT/monitoring/profile-joint2.json \
-  scripts/aws_job.sh run --from 2026-08-17 --to 2026-09-04 --run-id trial-joint2
-```
-
-`STATUS=` matters: without it the public status page, and the pictures it offers to Ron's site,
-would show the trial's maps. Each model needs its own profile, because a profile describes one
-model's maps.
+run uses the current model again. Publish the model under a name of its own as above, build its
+profile (`floodintel monitor profile`), and set `MODEL`, `PROFILE` and **`STATUS=`** (empty) for the
+run. Without `STATUS=` the public status page, and the pictures it offers to Ron's site, would show
+the trial's maps.
 
 ## The status page
 

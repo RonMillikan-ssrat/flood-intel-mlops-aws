@@ -1,6 +1,6 @@
 # ADR 0014: Stripmap scenes as training data
 
-- **Status:** Proposed
+- **Status:** Accepted; this model is in use on AWS ([ADR 0016](0016-switch-to-joint2.md))
 - **Date:** 2026-12-25
 
 ## Context
