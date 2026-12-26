@@ -99,6 +99,9 @@
         var cap = el("figcaption");
         cap.appendChild(el("strong", null, (sc.acquired || "").slice(0, 10)));
         cap.appendChild(el("span", null, " water " + pct(sc.water_frac_unet)));
+        if (sc.accuracy && sc.accuracy.desert) {
+          cap.appendChild(el("span", "fi-desert", "Desert: water marked here is not reliable"));
+        }
         fig.appendChild(cap);
         fig.title = sc.scene;
         grid.appendChild(fig);

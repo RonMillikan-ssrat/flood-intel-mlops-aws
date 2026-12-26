@@ -31,6 +31,7 @@
 .fi-scene img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain;
   background: repeating-conic-gradient(rgba(127,127,127,.12) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
 .fi-scene figcaption { padding: 0.3em 0.5em; font-size: 0.85em; }
+.fi-desert { display: block; color: var(--fi-warn); }
 .fi-legend { margin: 0.4em 0 0; }
 .fi-history { border-collapse: collapse; font-size: 0.9em; }
 .fi-history th, .fi-history td { text-align: left; padding: 0.2em 0.9em 0.2em 0; border-bottom: 1px solid var(--fi-border); }

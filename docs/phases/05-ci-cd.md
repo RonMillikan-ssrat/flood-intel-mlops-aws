@@ -41,7 +41,8 @@ ci.yml                                   release.yml
 | contract | `probability_range` | finite, within [0, 1] | a missing sigmoid |
 | contract | `deterministic` | two runs bitwise equal | dropout or batch norm in training mode |
 | behaviour | `dark_is_water` | >= 95% water at -25 dB (4-look speckle) | inverted labels or scaling, untrained model |
-| behaviour | `bright_is_land` | <= 5% water at -10 dB | the same, the other way |
+| behaviour | `bright_is_land` | <= 5% water at -10 dB; reported only for a network trained on ICEYE ([ADR 0015](../adr/0015-desert-flag-and-model-check.md)) | the same, the other way |
+| behaviour | `iceye_land_is_land`, `iceye_sea_is_water` (only for a network trained on ICEYE) | <= 20% and >= 70% water in five real ICEYE chips | the same |
 | tiling | `tile_seam_flips` | reported only | too little tile overlap |
 
 Measured, from the checkout (the champion gives the same values in the container, through

@@ -66,7 +66,7 @@ desert nearly everything marked is still wrong: Atacama's precision is 2%.
 - **The model check `bright_is_land` fails for this model, and `registry promote` would refuse
   it.** The check maps featureless speckle at -10 dB and expects land. On ICEYE a featureless
   bright surface usually is the sea, so the expectation is wrong for this model; the check is
-  left as it is until that is decided.
+  left as it is until that is decided. (Decided in [ADR 0015](0015-desert-flag-and-model-check.md).)
 - `registry promote` also compares on Sen1Floods11 alone, where the two models are level. Its
   rule has to include the ICEYE scores before it can judge a model like this one.
 - Checkpoints of the new network have format 2. Images up to 0.4.0 cannot read them.

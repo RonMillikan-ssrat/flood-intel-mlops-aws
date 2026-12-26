@@ -60,7 +60,8 @@ The Sen1Floods11 difference to v1 is -0.016 with a 95% interval of -0.062 to +0.
 - **The Namib did not improve,** and Malacca still has 8%. Validation shows the same limit: 15% in
   the Mauritanian desert (before the averaging). What is left is smooth ground with nothing near
   it that tells it from water.
-- `bright_is_land` still fails, for the reason given in ADR 0013.
+- `bright_is_land` still fails, for the reason given in ADR 0013. (Settled in
+  [ADR 0015](0015-desert-flag-and-model-check.md), which also flags deserts.)
 - Mapping costs twice the network time of ADR 0013's model.
 - The test chips were scored twice: first with a cut-off of 0.2, chosen on validation scores that
   were wrong (scoring ignored the brightness offset of bright scenes; fixed with this change).

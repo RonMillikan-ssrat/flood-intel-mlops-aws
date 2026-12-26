@@ -303,6 +303,8 @@ def cmd_registry_resolve(args: argparse.Namespace) -> int:
 def cmd_cloud_publish_model(args: argparse.Namespace) -> int:
     from floodintel.cloud import publish_model
 
+    if args.name and args.model.startswith(("models:/", "runs:/")):
+        raise ValueError("--name is for a checkpoint file; a registry version has its own")
     resolved = _pinned(args.model)
     src: str | Path = resolved
     registry: dict[str, Any] = {}
@@ -315,6 +317,8 @@ def cmd_cloud_publish_model(args: argparse.Namespace) -> int:
             for v in list_versions(name):
                 if v.version == number:
                     registry = {"tags": v.tags, "aliases": v.aliases}
+    if args.name:
+        resolved = args.name
     meta = publish_model(str(src), args.to, resolved, args.model, registry)
     _emit({"to": args.to, **meta}, args.out)
     return 0
@@ -759,6 +763,8 @@ def build_parser() -> argparse.ArgumentParser:
     cp = c.add_parser("publish-model", help="copy a model to a directory with its version")
     cp.add_argument("model", help="checkpoint path or models:/ URI (an alias is pinned)")
     cp.add_argument("--to", required=True, help="directory, e.g. s3://bucket/models/<name>/<n>")
+    cp.add_argument("--name", help="for a checkpoint file: what its maps and reports call it "
+                    "(default: the file's path)")  # fmt: skip
     out(cp)
     cp.set_defaults(func=cmd_cloud_publish_model)
 

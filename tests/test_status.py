@@ -178,7 +178,8 @@ def test_pictures_and_scores_of_the_newest_scenes(tmp_path: Path, drawn: list[st
     run_dir = make_run(tmp_path / "out", "r1", "2026-12-20T10:05:00+00:00")
     report = json.loads((run_dir / "report.json").read_text())
     unet = {"recall": 0.19, "false_water_rate": 0.0005, "iou": 0.19}
-    report["rows"][1]["accuracy"] = {"version": 1, "unet": unet}
+    desert = {"flag": True, "bare_frac": 0.98}
+    report["rows"][1]["accuracy"] = {"version": 2, "unet": unet, "desert": desert}
     report["rows"][0]["accuracy"] = {"version": 1, "error": "URLError: down"}
     (run_dir / "report.json").write_text(json.dumps(report))
     to = tmp_path / "site"
@@ -196,7 +197,7 @@ def test_pictures_and_scores_of_the_newest_scenes(tmp_path: Path, drawn: list[st
     assert (to / scenes[0]["pictures"]["water"]).read_bytes() == b"water"
     assert "pictures" not in scenes[2]
     assert [s["accuracy"] for s in scenes] == [
-        {"recall": 0.19, "false_water_rate": 0.0005},
+        {"recall": 0.19, "false_water_rate": 0.0005, "desert": True},
         None,
         None,
     ]

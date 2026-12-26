@@ -4,7 +4,7 @@ There are no flood labels for ICEYE scenes, but most scenes contain rivers, lake
 position is known. `floodintel cloud map` compares each map with that permanent water
 (`src/floodintel/accuracy.py`), and so does `floodintel accuracy MAP...` for finished maps.
 
-## Definitions (version 1)
+## Definitions
 
 | Label | Where |
 |---|---|
@@ -17,10 +17,12 @@ position is known. `floodintel cloud map` compares each map with that permanent 
 | `recall` | Share of known water the map marks |
 | `false_water_rate` | Share of known dry land the map marks as water |
 | `precision`, `iou` | As usual; both also depend on how much water the scene has, so compare them only on the same scenes |
+| `desert.flag`, `desert.bare_frac` | Whether at least half of the known dry land is bare ground in WorldCover ("bare / sparse vegetation"), and how much is. **In a flagged scene, do not rely on water the map marks**: smooth sand looks like water to a radar ([ADR 0015](adr/0015-desert-flag-and-model-check.md)). `null` for open sea |
 | `water_km2`, `land_km2`, `scored_frac` | What the scores rest on. Below 1 km² of water (or land) its scores are `null` |
 
 Pooled scores add the scenes' areas first, so one large scene can dominate: read the scenes'
-own scores too. If a definition changes, `accuracy.VERSION` goes up and a rerun scores again.
+own scores too. `accuracy.VERSION` goes up if a definition changes or something is added, and a
+rerun then scores again. Version 2 added the desert flag; the scores are those of version 1.
 
 ## What the scores do not say
 
@@ -64,7 +66,8 @@ Scoring took 10 to 64 s a scene and up to 4.2 GB of memory (three at a time on 4
 
 A model trained on ICEYE scenes as well, not in use yet, is compared with v1 on five of these
 scenes in [ADR 0013](adr/0013-joint-training-on-iceye.md), and its successor in
-[ADR 0014](adr/0014-stripmap-scenes-for-training.md).
+[ADR 0014](adr/0014-stripmap-scenes-for-training.md). That one is scored on the monitoring
+reference's scenes in [ADR 0015](adr/0015-desert-flag-and-model-check.md).
 
 ## Sources
 

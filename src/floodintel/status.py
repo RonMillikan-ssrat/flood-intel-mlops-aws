@@ -116,9 +116,14 @@ def _monitoring(run_dir: str) -> dict[str, Any]:
 
 def _accuracy(row: dict[str, Any]) -> dict[str, Any] | None:
     """The scene's scores (floodintel.accuracy): known water found, dry land marked as water.
-    None if the map was not scored; a score is None if there is too little to score."""
-    unet = (row.get("accuracy") or {}).get("unet")
-    return {k: unet.get(k) for k in ("recall", "false_water_rate")} if unet else None
+    None if the map was not scored; a score is None if there is too little to score. `desert` is
+    True where water marked in the scene is not reliable."""
+    accuracy = row.get("accuracy") or {}
+    unet = accuracy.get("unet")
+    if not unet:
+        return None
+    scores = {k: unet.get(k) for k in ("recall", "false_water_rate")}
+    return {**scores, "desert": (accuracy.get("desert") or {}).get("flag")}
 
 
 def build(
