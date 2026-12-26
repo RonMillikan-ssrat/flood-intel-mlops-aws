@@ -117,8 +117,9 @@ skip it), so after each run the public bucket holds:
 
 | File | What |
 |---|---|
-| `status.json` | Model (version, validation IoU, alias), last run (scenes, mapped, refused, failed, duration, monitoring status and findings), the newest mapped scenes, the last 30 runs |
+| `status.json` | Model (version, validation IoU, alias), last run (scenes, mapped, refused, failed, duration, monitoring status and findings), the newest mapped scenes with their accuracy scores, the last 30 runs |
 | `thumbs/<scene>.png` | Each listed scene's water map, 480 px: blue water, beige ground, transparent outside the scene |
+| `pictures/<scene>-radar.webp`, `-water.webp` | The newest 3 scenes, up to 1200 px, north-up: the radar image, and the same with the model's water in blue. Made from ICEYE open data (CC BY 4.0: credit it where you show them) |
 | `widget.js`, `widget.css` | Draw `status.json` into a page |
 | `widget.html` | An example page: `https://floodintel-status-<account>.s3.amazonaws.com/widget.html` |
 
@@ -133,6 +134,10 @@ To show it on your own site, add to any page:
 The widget follows the page's text colour and font size; any `--fi-*` variable in
 `widget.css` can be overridden on `#floodintel-status`. `data-history="0"` on the div hides
 the table of recent runs. Files are cached for 5 minutes, so a new run shows up within that.
+
+Ron's own site ([ronsite](https://github.com/RonMillikan-ssrat/ronsite)) shows the pictures too: a
+scheduled workflow there reads `status.json` and opens a pull request with the pictures when a
+run has new ones. Nothing here needs access to that repository.
 
 To publish the page for a run again (or for a run made before `--status` existed):
 

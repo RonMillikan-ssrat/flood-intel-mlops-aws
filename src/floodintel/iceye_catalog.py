@@ -66,6 +66,14 @@ def parse_key(key: str, catalog: str = CATALOG) -> SceneRef | None:
     )
 
 
+def item_url(scene: str, catalog: str = CATALOG) -> str:
+    """The STAC item of a scene, from its name alone (see the layout at the top)."""
+    ref = parse_key(f"{scene}.json", catalog)
+    if ref is None:
+        raise ValueError(f"{scene!r} is not an ICEYE scene name")
+    return f"{catalog}/stac-items/{ref.acquired[:4]}/{ref.acquired[5:7]}/{scene}.json"
+
+
 def _get(url: str, timeout: float = 60.0) -> bytes:
     with urlopen(url, timeout=timeout) as r:
         data: bytes = r.read()

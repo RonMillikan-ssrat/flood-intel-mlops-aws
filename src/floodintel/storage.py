@@ -85,13 +85,19 @@ def write_text(
     _atomic_local(Path(uri), lambda tmp: tmp.write_text(text))
 
 
+def _content_type(name: str) -> str:
+    if name.endswith(".webp"):  # unknown to Python 3.12's own table
+        return "image/webp"
+    return mimetypes.guess_type(name)[0] or "application/octet-stream"
+
+
 def upload(local: str | Path, uri: str | Path, cache: str | None = None) -> None:
     """Copy a local file to `uri` (another local path or an S3 object). An object gets the
     content type its name implies (browsers need it for .js, .css, .png) and, with `cache`,
     a Cache-Control header."""
     if is_remote(uri):
         bucket, key = split_remote(str(uri))
-        extra = {"ContentType": mimetypes.guess_type(key)[0] or "application/octet-stream"}
+        extra = {"ContentType": _content_type(key)}
         if cache:
             extra["CacheControl"] = cache
         _client().upload_file(str(local), bucket, key, ExtraArgs=extra)
