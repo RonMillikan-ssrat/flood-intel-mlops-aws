@@ -107,8 +107,31 @@ when its job ends or after 4 hours, whichever is first.
 | Cost | Billing → Cost Explorer, grouped by service |
 
 The report also says how much of the known permanent water each map found and how much dry
-land it marked, per scene and pooled ([accuracy.md](accuracy.md)). A run over dates that are
+land it marked, per scene and pooled, and flags deserts, where marked water is not reliable
+([accuracy.md](accuracy.md)). A run over dates that are
 already mapped adds the scores to the existing maps without mapping them again.
+
+### Trying another model next to the current one
+
+A trial run maps dates that are already mapped, with another model. Its maps get their own names
+(`maps/<scene>/water_<name>.tif`), so the current model's stay as they are, and the next ordinary
+run uses the current model again: nothing is switched. With the model of
+[ADR 0014](adr/0014-stripmap-scenes-for-training.md):
+
+```bash
+NAME=floodintel-resunet-joint2
+floodintel cloud publish-model resunet18_joint_round2.pt --name $NAME \
+  --to s3://floodintel-$ACCOUNT/models/$NAME
+aws s3 cp monitoring/profile-joint2.json s3://floodintel-$ACCOUNT/monitoring/
+
+STATUS= MODEL=s3://floodintel-$ACCOUNT/models/$NAME \
+  PROFILE=s3://floodintel-$ACCOUNT/monitoring/profile-joint2.json \
+  scripts/aws_job.sh run --from 2026-08-17 --to 2026-09-04 --run-id trial-joint2
+```
+
+`STATUS=` matters: without it the public status page, and the pictures it offers to Ron's site,
+would show the trial's maps. Each model needs its own profile, because a profile describes one
+model's maps.
 
 ## The status page
 
@@ -117,7 +140,7 @@ skip it), so after each run the public bucket holds:
 
 | File | What |
 |---|---|
-| `status.json` | Model (version, validation IoU, alias), last run (scenes, mapped, refused, failed, duration, monitoring status and findings), the newest mapped scenes with their accuracy scores, the last 30 runs |
+| `status.json` | Model (version, validation IoU, alias), last run (scenes, mapped, refused, failed, duration, monitoring status and findings), the newest mapped scenes with their accuracy scores and desert flag, the last 30 runs |
 | `thumbs/<scene>.png` | Each listed scene's water map, 480 px: blue water, beige ground, transparent outside the scene |
 | `pictures/<scene>-radar.webp`, `-water.webp` | The newest 3 scenes, up to 1200 px, north-up: the radar image, and the same with the model's water in blue. Made from ICEYE open data (CC BY 4.0: credit it where you show them) |
 | `widget.js`, `widget.css` | Draw `status.json` into a page |

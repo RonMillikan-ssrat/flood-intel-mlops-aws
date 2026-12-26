@@ -11,7 +11,10 @@ Accuracy is measured by `evaluate` on Sen1Floods11. These checks cover what can 
   training mode);
 - contract, `card`: cut-off in (0, 1) and a plausible dB scaling range (a corrupted card);
 - behaviour, `dark_is_water` and `bright_is_land`: speckled open water (-25 dB) is mapped as
-  water and land (-10 dB) as not (inverted labels or scaling, an untrained model);
+  water and land (-10 dB) as not (inverted labels or scaling, an untrained model). For a
+  network trained on ICEYE as well, `bright_is_land` is reported only (see below);
+- behaviour, `iceye_land_is_land` and `iceye_sea_is_water`, for such a network: real ICEYE chips
+  of known dry land and known sea, which take the place of `bright_is_land`;
 - tiling, `tile_seam_flips`: mask pixels that change between tiled and untiled inference,
   reported only.
 
@@ -20,6 +23,18 @@ The behaviour scenes are 4-look speckle (gamma-distributed intensity) around a c
 should be near 100% and 0%. Measured: the two phase 3 models map >= 99.99% of the dark scene
 and 0% of the bright one as water; a 1-epoch model trained on 4 chips maps 100% and 94.6% (it
 calls almost everything water) and fails.
+
+Why `bright_is_land` does not gate every model (docs/adr/0015): it rests on a rule that holds for
+Sentinel-1, "bright is land". At ICEYE's steep angles a plain bright surface is usually the sea:
+in the ICEYE valid chips, all 14 that come nearest to the check's scene (brightness varying by
+less than 0.3 dB at ~300 m) are open water. A network that has learned this calls the scene water,
+as a broken one would, so the scene cannot tell them apart; real land and sea can. What the scene
+does show is a limit of these networks: ground without any features can be taken for water.
+
+The real chips are in `data/modelcheck_scenes.npz` (ICEYE open data, CC BY 4.0): from each
+scan-mode valid scene of `data/iceye_chips.csv` that is not a desert, the first chip in the list
+that is at least 98% known land and the first that is as much known water (one scene has no such
+land). They were chosen by their labels, not by any model's result.
 
 Tiling is reported, not gated: it depends on the `pad` in use as much as on the model. The
 U-Net's receptive field is +-94 px; `pad` 32 holds 99.9% of the input-gradient weight, and the
@@ -31,6 +46,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from importlib import resources
 
 import numpy as np
 from numpy.typing import NDArray
@@ -43,6 +59,9 @@ ProbFn = Callable[[NDArray[np.float32], int, int], NDArray[np.float32]]
 
 DARK_DB, BRIGHT_DB = -25.0, -10.0
 MIN_DARK_WATER, MAX_BRIGHT_WATER = 0.95, 0.05
+# Real chips are harder than speckle: a model that finds 7 of 10 pixels of sea and marks at most
+# 2 of 10 of land is neither broken nor blind; how good it is, `evaluate-iceye` says.
+MIN_SEA_WATER, MAX_LAND_WATER = 0.70, 0.20
 
 
 @dataclass(frozen=True)
@@ -90,6 +109,20 @@ def patchwork_scene(shape: tuple[int, int], block: int = 50, seed: int = 0) -> N
     nb = (-(-shape[0] // block), -(-shape[1] // block))
     mean = np.kron(rng.choice([-22.0, -8.0], nb), np.ones((block, block)))[: shape[0], : shape[1]]
     return speckle_scene(mean, shape, seed=seed + 1)
+
+
+def iceye_scenes() -> tuple[NDArray[np.float32], NDArray[np.bool_]]:
+    """The packaged ICEYE chips: dB (N, 512, 512), NaN = no data; and whether each is water."""
+    path = resources.files("floodintel") / "data" / "modelcheck_scenes.npz"
+    with path.open("rb") as f, np.load(f) as z:
+        code, water = z["half_db_above_minus_50"], z["water"]
+    db = np.where(code > 0, code / np.float32(2) - 50, np.nan).astype(np.float32)
+    return db, water
+
+
+def trained_on_iceye(card: ModelCard) -> bool:
+    """Only the ResNet network is (docs/adr/0013)."""
+    return card.arch == "resunet18"
 
 
 def run_checks(
@@ -144,9 +177,30 @@ def run_checks(
             dark = db == DARK_DB
             ok = frac >= MIN_DARK_WATER if dark else frac <= MAX_BRIGHT_WATER
             limit = f">= {MIN_DARK_WATER}" if dark else f"<= {MAX_BRIGHT_WATER}"
+            gating = dark or not trained_on_iceye(card)
+            note = "" if gating else " (reported only: trained on ICEYE)"
             checks.append(
-                Check(name, "behaviour", ok, round(frac, 4), f"{limit} water at {db:g} dB")
+                Check(
+                    name, "behaviour", ok, round(frac, 4),
+                    f"{limit} water at {db:g} dB{note}", gating,
+                )
+            )  # fmt: skip
+        if trained_on_iceye(card):
+            scenes, water = iceye_scenes()
+            marked = np.array(
+                [(prob(s, tile, pad)[np.isfinite(s)] > card.cut_off).mean() for s in scenes]
             )
+            land, sea = float(marked[~water].mean()), float(marked[water].mean())
+            checks += [
+                Check(
+                    "iceye_land_is_land", "behaviour", land <= MAX_LAND_WATER, round(land, 4),
+                    f"<= {MAX_LAND_WATER} water in {int((~water).sum())} real chips of land",
+                ),
+                Check(
+                    "iceye_sea_is_water", "behaviour", sea >= MIN_SEA_WATER, round(sea, 4),
+                    f">= {MIN_SEA_WATER} water in {int(water.sum())} real chips of sea",
+                ),
+            ]  # fmt: skip
 
     # tiled with small tiles (many seams) vs one tile holding the whole scene
     y = patchwork_scene((512, 512))

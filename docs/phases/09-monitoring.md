@@ -68,6 +68,10 @@ cloud jobs; the numbers come from ICEYE's open data.
 | Model, setup | `models:/floodintel-unet-vv/1`, tile 1024, padding 64 |
 | Processors | ICEYE_P_1.13.9, 1.17.5, 1.18.1, 1.18.2 |
 
+That profile describes v1's maps. Every model needs its own: `monitoring/profile-joint2.json` is
+the one of `floodintel-resunet-joint2`, from the same 41 scenes
+([ADR 0015](../adr/0015-desert-flag-and-model-check.md)).
+
 ## What was measured
 
 **How much the window checks can see.** Windows drawn from the 29 gate-passed scenes, a known

@@ -19,6 +19,11 @@ averaging scores; one large scene can dominate a pool, so read the scenes' own s
 `recall` and `false_water_rate` are the pair to compare models on: precision and IoU also
 depend on how much of the scene is water.
 
+**Deserts.** Smooth bare ground looks like water to a radar, and a desert has hardly any water, so
+most of what a map marks there is wrong. A scene whose known dry land is at least half bare ground
+(WorldCover's "bare / sparse vegetation") is flagged: `desert.flag`. The flag comes from the
+public map alone, not from the water map, so it holds for any model (docs/adr/0015).
+
 **Terrain.** A GRD's control points all lie at one height (the scene's reference height), and a
 radar puts ground above that height too close to the sensor, by dh / tan(incidence): 500 m of
 height at 25 degrees is 1 km. The labels are therefore looked up where each pixel's ground really
@@ -57,12 +62,16 @@ log = logging.getLogger(__name__)
 F64 = NDArray[np.float64]
 U8 = NDArray[np.uint8]
 
-VERSION = 1  # of the definitions above; scores of different versions do not compare
+# Of what `score_map` returns: scores of another version are made again. 2 added `desert`; the
+# scores themselves are defined as in version 1.
+VERSION = 2
 WATER, LAND, NOT_SCORED = 1, 0, 255
 STEP = 2  # every 2nd row and column is scored: ~1/4 of the pixels, the same scores
 MIN_KM2 = 1.0  # less reference water (or land) than this: no score for it
 
 WC_WATER, WC_NONE = 80, 0  # WorldCover: permanent water; no data, which is open sea
+WC_BARE = 60  # WorldCover: bare / sparse vegetation, under 10% cover all year
+DESERT_BARE_FRAC = 0.5  # of the known dry land
 JRC_NONE = 255  # JRC occurrence is 0-100 (percent)
 JRC_WATER_MIN = 50
 
@@ -383,6 +392,23 @@ class Reference:
     ) -> tuple[U8, NDArray[np.bool_]]:  # fmt: skip
         """As `labels`, with the terrain mask apart from the labels: False where a pixel's true
         position did not settle (its label is then a guess)."""
+        worldcover, jrc, settled = self._look_up(row0, rows, col0, cols, step)
+        return classify(worldcover, jrc), settled
+
+    def labels_and_bare(
+        self, row0: int = 0, rows: int | None = None, col0: int = 0, cols: int | None = None,
+        step: int = 1,
+    ) -> tuple[U8, NDArray[np.bool_]]:  # fmt: skip
+        """`labels`, and which of the pixels are bare ground in WorldCover."""
+        worldcover, jrc, settled = self._look_up(row0, rows, col0, cols, step)
+        out = classify(worldcover, jrc)
+        out[~settled] = NOT_SCORED
+        return out, worldcover == WC_BARE
+
+    def _look_up(
+        self, row0: int, rows: int | None, col0: int, cols: int | None, step: int
+    ) -> tuple[U8, U8, NDArray[np.bool_]]:
+        """WorldCover and JRC at each pixel's true position, and where that settled."""
         rows = self.grid.height - row0 if rows is None else rows
         cols = self.grid.width - col0 if cols is None else cols
         r: F64 = np.arange(row0, row0 + rows, step, dtype=np.float64) + 0.5
@@ -398,11 +424,9 @@ class Reference:
         pick = np.ix_(ir, ic)
         true_r = r[:, None] + (n - coarse_r)[pick]
         lon, lat = self.grid.lonlat(true_r, c[None, :])
-        out = classify(
-            _sample(self._wc, lon, lat, WC_NONE, np.uint8),
-            _sample(self._jrc, lon, lat, JRC_NONE, np.uint8),
-        )
-        return out, settled[pick]
+        worldcover = _sample(self._wc, lon, lat, WC_NONE, np.uint8)
+        jrc = _sample(self._jrc, lon, lat, JRC_NONE, np.uint8)
+        return worldcover, jrc, settled[pick]
 
 
 # ----------------------------------------------------------------- scores
@@ -450,9 +474,19 @@ def scores(km2: Mapping[str, float]) -> dict[str, float | None]:
     }
 
 
+def desert(land_km2: float, bare_km2: float) -> dict[str, Any]:
+    """The desert flag, from the known dry land of a scene and how much of it is bare ground.
+    None if there is too little land to say (a scene of open sea)."""
+    if land_km2 < MIN_KM2:
+        return {"flag": None, "bare_frac": None}
+    bare_frac = bare_km2 / land_km2
+    return {"flag": bare_frac >= DESERT_BARE_FRAC, "bare_frac": bare_frac}
+
+
 def score_map(tif: str | Path, read: Reader = read_tile) -> dict[str, Any]:
     """Score a finished water map (mapping.map_scene's GeoTIFF): both methods in it, the U-Net
-    and the threshold."""
+    and the threshold. `desert` says whether water marked in this scene can be trusted at all."""
+    land_px = bare_px = 0
     parts: dict[str, list[dict[str, int]]] = {m: [] for m in METHODS}
     with rasterio.open(tif) as src:
         tags = src.tags()
@@ -465,13 +499,20 @@ def score_map(tif: str | Path, read: Reader = read_tile) -> dict[str, Any]:
         for row0 in range(0, src.height, strip):
             n = min(strip, src.height - row0)
             bands = src.read(window=Window(0, row0, src.width, n))[:, ::STEP, ::STEP]
-            labels = ref.labels(row0, n, step=STEP)
+            labels, bare = ref.labels_and_bare(row0, n, step=STEP)
             valid = bands[0] != 255
+            land = (labels == LAND) & valid
+            land_px += int(land.sum())
+            bare_px += int((land & bare).sum())
             parts["unet"].append(count(bands[0] > cut, valid, labels))
             parts["threshold"].append(count(bands[1] == 1, valid, labels))
-    out: dict[str, Any] = {"version": VERSION}
+    px_km2 = grid.pixel_km2 * STEP**2
+    out: dict[str, Any] = {
+        "version": VERSION,
+        "desert": desert(land_px * px_km2, bare_px * px_km2),
+    }
     for method in METHODS:
-        km2 = add(parts[method], grid.pixel_km2 * STEP**2)
+        km2 = add(parts[method], px_km2)
         out[method] = {**scores(km2), "km2": km2}
     return out
 
@@ -492,11 +533,13 @@ def is_current(accuracy: Mapping[str, Any] | None) -> bool:
 
 
 def pool(accuracies: Iterable[Mapping[str, Any] | None]) -> dict[str, Any] | None:
-    """One set of scores for several scenes, from their summed areas; None if none has any."""
+    """One set of scores for several scenes, from their summed areas; None if none has any.
+    `deserts` of them are flagged: their dry land is in the sums too."""
     good = [a for a in accuracies if a is not None and is_current(a)]
     if not good:
         return None
     out: dict[str, Any] = {"version": VERSION, "scenes": len(good)}
+    out["deserts"] = sum(bool(a["desert"]["flag"]) for a in good)
     for method in METHODS:
         km2 = add(a[method]["km2"] for a in good)
         out[method] = {**scores(km2), "km2": km2}

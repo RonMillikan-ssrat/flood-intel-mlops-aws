@@ -135,8 +135,9 @@ def score(a):  # known permanent water found, dry land marked as water (floodint
         return "  not scored: " + a["error"]
     pct = lambda x: "-" if x is None else "{:.2f}%".format(100 * x)
     u = a["unet"]
+    desert = "  DESERT: marked water not reliable" if a.get("desert", {}).get("flag") else ""
     return "  found {} of known water, marked {} of dry land".format(
-        pct(u["recall"]), pct(u["false_water_rate"]))
+        pct(u["recall"]), pct(u["false_water_rate"])) + desert
 
 
 if r.get("accuracy"):

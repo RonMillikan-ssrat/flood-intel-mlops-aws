@@ -258,6 +258,20 @@ def test_cloud_map_equals_iceye_map(
         assert row[k] == summary[k]
 
 
+def test_publish_a_checkpoint_file_under_a_name(
+    s3: dict[str, bytes], tiny_model: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from floodintel.cli import main
+
+    to = "s3://b/models/trial"
+    assert main(["cloud", "publish-model", tiny_model, "--to", to, "--name", "trial-2"]) == 0
+    assert json.loads(capsys.readouterr().out)["requested"] == tiny_model
+    assert cloud.model_resolved(to) == "trial-2"
+    tif, _ = cloud.scene_paths(cloud.Job(model=to, out="s3://b"), "S", "trial-2")
+    assert tif == "s3://b/maps/S/water_trial-2.tif"  # next to the other models' maps
+    assert main(["cloud", "publish-model", "models:/m/1", "--to", to, "--name", "x"]) == 2
+
+
 def test_run_is_checked_against_a_profile(
     s3: dict[str, bytes],
     tiny_model: str,
@@ -342,7 +356,8 @@ def test_maps_are_scored_and_a_rerun_adds_missing_scores(
     down = {"version": accuracy.VERSION, "error": "OSError: down"}
     km2 = {"tp": 1.0, "fp": 0.0, "fn": 3.0, "tn": 4.0, "not_scored": 0.0}
     method = {**accuracy.scores(km2), "km2": km2}
-    good = {"version": accuracy.VERSION, "unet": method, "threshold": method}
+    flag = accuracy.desert(100.0, 0.0)
+    good = {"version": accuracy.VERSION, "desert": flag, "unet": method, "threshold": method}
     answers = [down, good]
     scored: list[bool] = []
 

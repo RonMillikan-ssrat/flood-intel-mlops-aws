@@ -239,17 +239,49 @@ def test_scores_and_their_limits() -> None:
     assert nothing["precision"] is None  # no water marked
 
 
+def test_desert_flag() -> None:
+    assert accuracy.desert(100.0, 97.0) == {"flag": True, "bare_frac": 0.97}
+    assert accuracy.desert(100.0, 50.0)["flag"] is True
+    assert accuracy.desert(100.0, 18.0)["flag"] is False
+    assert accuracy.desert(0.5, 0.5) == {"flag": None, "bare_frac": None}  # open sea
+
+
+@pytest.mark.parametrize(("bare_from_row", "flag"), [(110, True), (150, False)])
+def test_a_scene_of_bare_ground_is_flagged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bare_from_row: int, flag: bool
+) -> None:
+    """Water in rows 200-399, no data in 0-49, bare ground from `bare_from_row` on. Bare ground
+    under water or outside the image does not count, and what the map marks does not either."""
+    on_ellipsoid(monkeypatch)
+    tif = tmp_path / "map.tif"
+    write_map(tif)
+    plain = public_maps(lambda lat, lon: row_of(lat) >= 200)
+
+    def maps(url: str, box: Bounds) -> Raster | None:
+        tile = plain(url, box)
+        if tile is not None and "WorldCover" in url:
+            rows = row_of(box.north - (np.arange(tile.data.shape[0]) + 0.5) * DEG)
+            bare = (rows >= bare_from_row) | (rows < 50)
+            tile.data[bare[:, None] & (tile.data != accuracy.WC_WATER)] = accuracy.WC_BARE
+        return tile
+
+    got = accuracy.score_map(tif, maps)["desert"]
+    assert got["flag"] is flag
+    assert got["bare_frac"] == pytest.approx((200 - bare_from_row) / 150, abs=0.02)
+
+
 def test_pool_adds_areas() -> None:
     def scene(tp: float, fn: float) -> dict[str, Any]:
         km2 = {"tp": tp, "fp": 0.0, "fn": fn, "tn": 10.0, "not_scored": 0.0}
         m = {**accuracy.scores(km2), "km2": km2}
-        return {"version": accuracy.VERSION, "unet": m, "threshold": m}
+        desert = accuracy.desert(10.0, 10.0 if tp else 0.0)
+        return {"version": accuracy.VERSION, "desert": desert, "unet": m, "threshold": m}
 
     failed = {"version": accuracy.VERSION, "error": "OSError: down"}
     old = {**scene(1000, 0), "version": 0}
     pooled = accuracy.pool([scene(90, 10), scene(0, 900), failed, None, old])
     assert pooled is not None
-    assert pooled["scenes"] == 2
+    assert (pooled["scenes"], pooled["deserts"]) == (2, 1)
     assert pooled["unet"]["recall"] == pytest.approx(90 / 1000)  # not the mean, 0.45
     assert accuracy.pool([failed, None]) is None
 
