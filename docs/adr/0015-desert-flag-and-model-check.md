@@ -1,6 +1,6 @@
 # ADR 0015: A desert flag, and a model check that knows ICEYE
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-26
 
 ## Context
@@ -69,7 +69,7 @@ S0UKRH (4.6%). No flag covers those.
 
 ## Consequences
 
-- **v1 stays in use.** Nothing here switches models; that is the owner's decision after a trial
+- **v1 stays in use** (until [ADR 0016](0016-switch-to-joint2.md)). Nothing here switches models; that is the owner's decision after a trial
   next to v1 ([aws.md](../aws.md)).
 - `registry promote` would still refuse this model: it compares on Sen1Floods11 alone, where the
   two are level. Switching needs a rule that counts the ICEYE scores, or a decision by hand.

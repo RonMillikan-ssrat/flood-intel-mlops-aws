@@ -120,7 +120,7 @@ updates the public status page.
 
 ```bash
 terraform -chdir=infra/aws apply                              # once; see docs/aws.md
-floodintel cloud publish-model models:/floodintel-unet-vv@champion --to s3://floodintel-ACCOUNT/models/floodintel-unet-vv/1
+floodintel cloud publish-model MODEL.pt --name floodintel-resunet-joint2 --to s3://floodintel-ACCOUNT/models/floodintel-resunet-joint2
 scripts/aws_job.sh run --from 2024-01-01 --to 2026-12-22      # maps in s3://floodintel-ACCOUNT/maps/
 ```
 
@@ -149,7 +149,7 @@ Each cloud run scores its maps against public maps of permanent water
 ([docs/accuracy.md](docs/accuracy.md)); any finished map can be scored by hand:
 
 ```bash
-uv run floodintel accuracy s3://floodintel-ACCOUNT/maps/<scene>/water_floodintel-unet-vv-v1.tif
+uv run floodintel accuracy s3://floodintel-ACCOUNT/maps/<scene>/water_floodintel-resunet-joint2.tif
 ```
 
 Monitoring (see [phase 9](docs/phases/09-monitoring.md)): map summaries against a reference
