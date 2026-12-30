@@ -52,6 +52,9 @@ jobs:
       - name: Kubeflow pipeline tests (compile + structure; no cluster)
         run: make kfp-test
 
+      - name: Flood prediction tests (prediction/, its own lock file)
+        run: make prediction-test
+
   infra:
     runs-on: ubuntu-latest
     steps:
