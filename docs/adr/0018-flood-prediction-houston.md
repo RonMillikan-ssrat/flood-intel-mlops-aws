@@ -1,6 +1,6 @@
 # ADR 0018: Predicting floods at Houston-area river gauges
 
-- **Status:** Accepted; test years not scored yet
+- **Status:** Accepted
 - **Date:** 2026-12-30
 
 ## Context
@@ -109,10 +109,34 @@ that made them strongest.
 - **The level itself** is off by 0.5 ft one day ahead and 1.1 ft five days ahead on average, and by 2.5
   and 6.8 ft at high water. It is not a forecast of the crest.
 
-## The test
+## The test: 2024 and 2025
 
-`python -m floodcast test` scores the saved model on 2024 and 2025 and refuses to do it a second time
-without a reason, which it records.
+Scored once, on 2026-12-30, with the model fitted on all training years (SHA-256 `7f0cee2e0e58...`).
+`python -m floodcast test` refuses a second run without a reason, which it records.
+
+| Days ahead | Level stays | National Water Model | Model | Gain over level stays | Gain over the National Water Model |
+|---|---|---|---|---|---|
+| 1 | 0.693 | 0.453 | 0.726 | +0.033 (+0.003 to +0.073) | +0.274 (+0.045 to +0.615) |
+| 2 | 0.334 | 0.318 | 0.437 | +0.103 (+0.004 to +0.244) | +0.119 (+0.020 to +0.282) |
+| 3 | 0.156 | 0.266 | 0.322 | +0.166 (+0.007 to +0.399) | +0.055 (+0.009 to +0.131) |
+| 4 | 0.060 | 0.223 | 0.238 | +0.178 (+0.004 to +0.451) | +0.015 (-0.009 to +0.044) |
+| 5 | 0.013 | 0.144 | 0.174 | +0.161 (-0.007 to +0.427) | +0.030 (-0.006 to +0.080) |
+| **1 to 5** | **0.251** | **0.281** | **0.380** | **+0.128 (+0.002 to +0.325)** | **+0.099 (+0.023 to +0.220)** |
+
+**It meets the criterion set beforehand, narrowly:** over the level staying as it is, the interval
+starts at +0.002. With 13 storms it could easily have fallen on the other side. The score itself is
+close to that of the training years (0.398).
+
+- **Rivers not yet flooding:** 0.156, against 0.034 and 0.129. Better than the National Water Model
+  (+0.027, +0.002 to +0.056); over the level staying, +0.122 with an interval from -0.004.
+- **Without Boling:** 0.375. Over the level staying, +0.127 with an interval from -0.001.
+- **From day 4 on** it is not clearly better than the National Water Model.
+- **Small chances were too small:** where it said 2%, it flooded 4% of the time; 7%, 13%. Above 10%
+  they held: 14%, 13%; 28%, 31%; 54%, 58%; 92%, 90%.
+- **The level** is off by 0.6 ft one day ahead and 1.3 ft five days ahead on average, and by 2.4 and
+  7.5 ft at high water. For days 1 and 2, today's level is as close on an ordinary day.
+
+These years are used now. A change to the model needs new ones to be judged on.
 
 ## Open
 

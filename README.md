@@ -53,7 +53,7 @@ measured and monitored in later phases instead of being hidden.
 | 7 | [Cloud](docs/phases/07-cloud.md) | Terraform, results in a bucket, many scenes at once with Dask on a self-deleting spot VM (done on GCP; here on AWS: [setup](docs/aws.md)) | ✅ Done |
 | 8 | [Kubeflow](docs/phases/08-kubeflow.md) | Retrain -> gate -> evaluate as a Kubeflow pipeline on a local Kubernetes cluster, MLflow in the cluster | ✅ Done |
 | 9 | [Monitoring](docs/phases/09-monitoring.md) | Inputs and predictions against a reference, canary scenes, alerts, rollback and a rollback drill | ✅ Done |
-| 10 | Prediction | NOAA National Water Model forecasts → flood likelihood at Houston-area gauges ([design](docs/adr/0018-flood-prediction-houston.md)) | 🚧 Model trained, test pending |
+| 10 | Prediction | NOAA National Water Model forecasts → flood likelihood at Houston-area gauges ([design](docs/adr/0018-flood-prediction-houston.md)) | 🚧 Model tested, daily run next |
 
 Design decisions are recorded as [Architecture Decision Records](docs/adr/).
 
