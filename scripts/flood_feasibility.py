@@ -44,6 +44,7 @@ AREAS = {  # west, south, east, north
 MISSING = -999  # NWPS writes -999 and -9999
 MERGE = timedelta(hours=24)
 STORM = timedelta(hours=48)
+MIN_COVERED = 0.5  # of the days; below it a quiet record may just be a missing one
 Reading = tuple[datetime, float]
 Get = Callable[[str], Any]
 
@@ -281,8 +282,10 @@ def cmd_events(args: argparse.Namespace) -> int:
         print(f"\r{i}/{len(gauges)} {g['lid']:<8}", end="", file=sys.stderr)
         readings = cached_readings(args, g["usgs_id"], key)
         events = flood_events(readings, g["minor"]) if readings else []
-        note = datum_warning(g, readings) if readings else "no gage height"
         covered = len({t.date() for t, _ in readings}) / days
+        note = datum_warning(g, readings) if readings else "no gage height"
+        if readings and not note and covered < MIN_COVERED:
+            note = "too few days with readings"
         if not note:
             trusted.append([e["start"] for e in events])
         counts = by_year((e["start"] for e in events), years)
@@ -301,7 +304,7 @@ def cmd_events(args: argparse.Namespace) -> int:
         e = by_year(starts, [y])[0]
         s = by_year((x[0] for x in groups), [y])[0]
         print(f"  {y}: {e} events, {s} storms")
-    out = args.dir / f"events-{args.area}.json"
+    out = args.dir / f"events-{args.area}-{args.start}-{args.end}.json"
     out.write_text(json.dumps(result, indent=1, default=str) + "\n")
     print(f"Saved: {out}")
     return 0

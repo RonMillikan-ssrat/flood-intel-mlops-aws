@@ -143,7 +143,7 @@ def test_commands(
     monkeypatch.setattr(ff.fetch_gauges, "__defaults__", (get,))
     monkeypatch.setattr(ff.fetch_readings, "__defaults__", (get,))
     monkeypatch.setenv("USGS_API_KEY", "secret")
-    where = ["--dir", str(tmp_path)]
+    where = ["--dir", str(tmp_path), "--start", "2025-06-15", "--end", "2025-06-15"]
     with pytest.raises(SystemExit, match="run the `gauges` command first"):
         ff.main(["events", *where])
     assert ff.main(["gauges", *where]) == 0
@@ -158,4 +158,12 @@ def test_commands(
     before = len(calls)
     assert ff.main(["events", *where]) == 0  # from the cache
     assert len(calls) == before
-    assert json.loads((tmp_path / "events-houston.json").read_text())[0]["events"]
+    assert json.loads((tmp_path / "events-houston-2025-06-15-2025-06-15.json").read_text())[0][
+        "events"
+    ]
+
+    # one day of readings in ten: not counted
+    assert ff.main(["events", *where[:-1], "2025-06-24"]) == 0
+    text = capsys.readouterr().out
+    assert "too few days with readings" in text
+    assert "Gauges without a problem: 0 of 1" in text
