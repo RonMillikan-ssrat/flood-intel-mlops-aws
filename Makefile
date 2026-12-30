@@ -1,6 +1,6 @@
 .PHONY: help install lint format typecheck test test-fast test-golden mlflow-ui check clean \
 	images stack-up stack-down stack-smoke airflow-up airflow-down airflow-dags airflow-test airflow-smoke infra-check \
-	k8s-up kfp-compile kfp-test kfp-smoke monitor-profile monitor-install monitor-check rollback-drill guide
+	k8s-up kfp-compile kfp-test kfp-smoke prediction-test monitor-profile monitor-install monitor-check rollback-drill guide
 
 # Local settings for docker compose (.env, not committed: proxy CA, UIDs) apply to make too.
 -include .env
@@ -99,6 +99,9 @@ k8s-up:  ## Kubeflow Pipelines + MLflow on the current kubectl cluster (LOAD=kin
 
 kfp-compile:  ## Compile the Kubeflow pipeline to pipelines/retrain_promote.yaml
 	uv run --group pipelines python -m pipelines.retrain_promote
+
+prediction-test:  ## Flood prediction tests (its own small project, prediction/)
+	cd prediction && uv run --locked pytest -q
 
 kfp-test:  ## Kubeflow pipeline structure tests (needs the pipelines group, not a cluster)
 	uv run --group pipelines --group dev pytest pipelines/tests -q -p no:cacheprovider --no-cov

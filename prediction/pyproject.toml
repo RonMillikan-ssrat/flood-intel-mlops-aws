@@ -1,0 +1,27 @@
+[project]
+name = "floodcast"
+version = "0.1.0"
+description = "Chance of river flooding 1 to 5 days ahead at Houston-area gauges (phase 10, ADR 0018)."
+requires-python = ">=3.12,<3.13"
+# Its own small project: the daily forecast needs none of floodintel's imaging libraries.
+dependencies = [
+    "lightgbm>=4.6",
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "scikit-learn>=1.10",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/floodcast"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers"]
+filterwarnings = ["error"]
