@@ -35,7 +35,8 @@ class Cloud:
             size = 0 if "'2018-01-01'" in cmd[-1] else self.size
             return f"Query validated, this query will process upper bound of {size} bytes of data."
         if "--format=csv" in cmd:
-            return f"Waiting on job ... DONE\n{HEAD}\n7,2024-05-01 00:00:00,0,240,1.5\n7,2024-05-01 06:00:00,5,204,1.5\n"
+            rows = "7,2024-05-01 00:00:00,0,240,1.5\n7,2024-05-01 06:00:00,5,204,1.5\n"
+            return f"Waiting on job ... DONE\n{HEAD}\n{rows}"
         return ""
 
     def reads(self) -> list[list[str]]:
