@@ -46,9 +46,9 @@ class Cloud:
 @pytest.fixture
 def gauges(tmp_path: Path) -> list[str]:
     def g(lid: str, reach: str | None, note: str = "") -> dict[str, str | None]:
-        return {"lid": lid, "reach_id": reach, "note": note}
+        return {"lid": lid, "reach_id": reach, "note": note, "usgs_id": f"08{lid}", "name": lid}
 
-    first = [g("A", "7"), g("B", "9", "too few days with readings"), g("C", None)]
+    first = [g("A", "7"), g("B", "9", "too few days with readings"), g("C", None, "no gage height")]
     second = [g("A", "7"), g("B", "9"), g("D", "7")]
     (tmp_path / "events-houston-2018-10-01-2023-12-31.json").write_text(json.dumps(first))
     (tmp_path / "events-houston-2024-01-01-2026-12-28.json").write_text(json.dumps(second))
@@ -56,10 +56,38 @@ def gauges(tmp_path: Path) -> list[str]:
     return ["--project", "p", "--gauges", str(tmp_path), "--dir", str(tmp_path / "nwm")]
 
 
-def test_reaches_join_periods(gauges: list[str]) -> None:
-    assert nwm.reaches(Path(gauges[3])) == {7: ["A", "D"], 9: ["B"]}
+def test_reaches_join_periods(gauges: list[str], tmp_path: Path) -> None:
+    none = tmp_path / "none.json"
+    assert nwm.reaches(Path(gauges[3]), none) == ({7: ["A", "D"], 9: ["B"]}, [])
     with pytest.raises(SystemExit, match=r"run flood_feasibility\.py"):
-        nwm.reaches(Path(gauges[5]))
+        nwm.reaches(Path(gauges[5]), none)
+
+
+def test_missing_reaches_are_looked_up_first(
+    gauges: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def g(lid: str, reach: str | None) -> dict[str, str | None]:
+        return {"lid": lid, "reach_id": reach, "note": "", "usgs_id": f"08{lid}", "name": lid}
+
+    path = tmp_path / "events-houston-2024-01-01-2026-12-28.json"
+    path.write_text(json.dumps([g("A", "7"), g("D", "8"), g("E", None), g("F", None)]))
+    year = ["--first", "2024", "--last", "2024"]
+    cloud = Cloud()
+    with pytest.raises(SystemExit, match="run the `reaches` command first"):
+        nwm.main(["run", *gauges, *year], cloud)
+    assert cloud.reads() == []
+    assert "River reach unknown for 2: E, F" in capsys.readouterr().out
+
+    usgs = {"08A": 7, "08D": 80, "08E": 11, "08F": None}
+    assert nwm.main(["reaches", *gauges], cloud, usgs.get) == 0
+    text = capsys.readouterr().out
+    assert "Known to NOAA: 2; USGS agrees on 1" in text
+    assert "D: NOAA 8, USGS 80" in text
+    assert "F: not found" in text
+
+    assert nwm.main(["run", *gauges, *year], cloud) == 0
+    [read] = cloud.reads()
+    assert "feature_id IN (7, 8, 11)" in read[-1]  # NOAA's id stays where there is one
 
 
 def test_sql_names_partition_and_cluster() -> None:
