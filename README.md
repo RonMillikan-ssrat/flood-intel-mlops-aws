@@ -2,9 +2,8 @@
 
 Taking flood science from a researcher's notebook to a production system.
 
-**This is the AWS copy** of [flood-intel-mlops](https://github.com/RonMillikan-ssrat/flood-intel-mlops),
-which runs its cloud jobs on Google Cloud. The history up to v0.3.0 is shared; from v0.4.0 the cloud
-parts here use AWS (S3, ECR, EC2 spot, CloudWatch) instead, and a public status page shows runs, the
+**This is the AWS version.** Up to v0.3.0 the project ran its cloud jobs on Google Cloud (that
+history is in this repository); from v0.4.0 the cloud parts here use AWS (S3, ECR, EC2 spot, CloudWatch) instead, and a public status page shows runs, the
 model and recent water maps on a web site. See [ADR 0012](docs/adr/0012-aws.md) and
 [the AWS setup](docs/aws.md).
 
@@ -77,6 +76,7 @@ uv run floodintel baseline                         # tuned VV threshold, test Io
 uv run floodintel train --register                 # VV U-Net (~47 min on 4 CPUs), tracked in MLflow
 uv run floodintel model check --model models:/floodintel-unet-vv@challenger  # smoke test, no data
 uv run floodintel registry promote                 # model check, then champion only if clearly better
+uv run floodintel registry import MODEL.pt --note "..."  # a checkpoint trained elsewhere, as challenger
 uv run floodintel evaluate --model models:/floodintel-unet-vv@champion
 uv run floodintel data iceye-chips                 # labelled ICEYE chips (ADR 0013), ~1 h, 7 GB
 uv run floodintel train-joint                      # Sentinel-1 and ICEYE together, ~1.5 h on 4 CPUs with AMX

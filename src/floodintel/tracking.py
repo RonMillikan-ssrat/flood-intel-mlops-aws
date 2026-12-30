@@ -18,6 +18,7 @@ MLflow's usage telemetry is switched off here, before mlflow is imported.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -44,6 +45,7 @@ MODEL_NAME = "floodintel-unet-vv"
 EXPERIMENT_TRAIN = "unet-vv-train"
 EXPERIMENT_EVAL = "unet-vv-eval"
 EXPERIMENT_PROMOTE = "unet-vv-promotion"
+EXPERIMENT_IMPORT = "model-import"
 CHAMPION, CHALLENGER = "champion", "challenger"
 
 
@@ -207,6 +209,44 @@ def register(run_id: str, name: str = MODEL_NAME, alias: str = CHALLENGER) -> st
     return str(v.version)
 
 
+def import_checkpoint(path: str | Path, note: str, name: str = MODEL_NAME) -> dict[str, Any]:
+    """Register a checkpoint that was trained outside `train --register`, as the challenger.
+
+    There is no training run to point at, so the version says so: `imported` and the note, plus
+    the file's SHA-256, which identifies it with a copy published elsewhere (the AWS bucket).
+    The same file is not imported twice.
+    """
+    from floodintel.model import load_checkpoint
+
+    if not note.strip():
+        raise ValueError("say where the checkpoint comes from (--note)")
+    src = Path(path)
+    data = src.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    _, card = load_checkpoint(src)
+    c = client()
+    for v in list_versions(name):
+        if v.tags.get("checkpoint.sha256") == digest:
+            raise ValueError(f"{src} is already registered as {name} v{v.version}")
+    mlflow.set_experiment(EXPERIMENT_IMPORT)
+    with mlflow.start_run(run_name=f"import-{src.stem}") as run:
+        mlflow.set_tags({**git_tags(), "action": "import", "floodintel.version": __version__})
+        mlflow.log_params({"file": src.name, "arch": card.arch, "note": note[:500]})
+        mlflow.log_metric("cut_off", card.cut_off)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "model"
+            d.mkdir()
+            (d / "checkpoint.pt").write_bytes(data)
+            (d / "card.json").write_text(json.dumps(_card_dict(card), indent=2))
+            mlflow.log_artifacts(str(d), artifact_path="model")
+        run_id = str(run.info.run_id)
+    version = register(run_id, name)
+    tags = {"imported": "true", "note": note, "arch": card.arch, "checkpoint.sha256": digest}
+    for k, value in tags.items():
+        c.set_model_version_tag(name, version, k, value)
+    return {"name": name, "version": version, "sha256": digest, "mlflow_run_id": run_id}
+
+
 def pin_model_uri(model: str) -> str:
     """`models:/name@alias` -> `models:/name/<version>` the alias points to now; anything else
     unchanged. An alias moves when a model is promoted, so outputs record the pinned URI, and
@@ -267,9 +307,13 @@ def apply_promotion(decision: PromotionDecision, name: str = MODEL_NAME) -> str:
         if decision.champion:
             c.set_model_version_tag(name, decision.champion, "replaced_by", decision.challenger)
     if not decision.dry_run:
-        c.set_model_version_tag(
-            name, decision.challenger, "promotion", "accepted" if decision.promoted else "rejected"
-        )
+        outcome = "accepted" if decision.promoted else "rejected"
+        if decision.override_reason:
+            outcome = "overridden"
+            c.set_model_version_tag(
+                name, decision.challenger, "override_reason", decision.override_reason
+            )
+        c.set_model_version_tag(name, decision.challenger, "promotion", outcome)
     mlflow.set_experiment(EXPERIMENT_PROMOTE)
     with mlflow.start_run() as run:
         mlflow.set_tags(
@@ -277,6 +321,7 @@ def apply_promotion(decision: PromotionDecision, name: str = MODEL_NAME) -> str:
                 **git_tags(),
                 "dry_run": str(decision.dry_run).lower(),
                 "model_check": decision.model_check,
+                "override": str(decision.override_reason is not None).lower(),
             }
         )
         mlflow.log_params(
@@ -291,12 +336,22 @@ def apply_promotion(decision: PromotionDecision, name: str = MODEL_NAME) -> str:
             "promoted": float(decision.promoted),
             **{
                 k: float(v)
-                for k in ("iou_challenger", "iou_champion", "diff")
+                for k in (
+                    "iou_challenger",
+                    "iou_champion",
+                    "diff",
+                    "iceye_iou_challenger",
+                    "iceye_iou_champion",
+                    "iceye_diff",
+                )
                 if (v := getattr(decision, k)) is not None
             },
         }
         if decision.diff_ci95:
             metrics |= {"diff_ci_low": decision.diff_ci95[0], "diff_ci_high": decision.diff_ci95[1]}
+        if decision.iceye_diff_ci95:
+            lo, hi = decision.iceye_diff_ci95
+            metrics |= {"iceye_diff_ci_low": lo, "iceye_diff_ci_high": hi}
         mlflow.log_metrics(metrics)
         mlflow.log_dict(asdict(decision), "decision.json")
         return str(run.info.run_id)

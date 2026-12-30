@@ -35,7 +35,7 @@ profile, unless `MODEL` says otherwise.
 | Why | v1 misses nearly all water in most ICEYE scenes; a map without water is no use for floods | Keep v1: marks less dry land outside deserts |
 | How | By hand, on the ICEYE scores | `registry promote`: compares on Sen1Floods11 only, where the two are level (0.553 against 0.568, no clear difference) |
 | Going back | `MODEL` and `PROFILE` for one run, or the two defaults for good; v1, its profile and its maps stay in the bucket | |
-| Local runs (`iceye map`, Airflow, Kubeflow) | Unchanged: they use the MLflow champion, v1 | Registering the new model there: possible later |
+| Local runs (`iceye map`, Airflow, Kubeflow) | Unchanged: they use the MLflow champion, v1 | Registering the new model there: possible later ([ADR 0017](0017-promotion-gate-with-iceye.md)) |
 
 ## Consequences
 

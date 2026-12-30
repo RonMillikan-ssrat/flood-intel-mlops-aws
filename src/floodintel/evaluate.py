@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from floodintel.iceye_chips import IceyeChips
 from floodintel.inference import predict_chips
-from floodintel.metrics import BootstrapResult, bootstrap_iou_diff, chip_counts, iou
+from floodintel.metrics import BootstrapResult, ChipCounts, bootstrap_iou_diff, chip_counts, iou
 from floodintel.model import ModelCard, WaterNet
 from floodintel.sen1floods11 import ChipStack, Split
 from floodintel.threshold import ThresholdModel
@@ -107,3 +109,37 @@ def compare_models(
     a, b = masks(challenger), masks(champion)
     boot = bootstrap_iou_diff(chip_counts(a, lab, mask), chip_counts(b, lab, mask), n_resamples)
     return iou(a, lab, mask), iou(b, lab, mask), boot
+
+
+def compare_models_iceye(
+    challenger: tuple[WaterNet, ModelCard],
+    champion: tuple[WaterNet, ModelCard],
+    scenes: Sequence[IceyeChips],
+    n_resamples: int = 2000,
+) -> tuple[float, float, BootstrapResult]:
+    """IoU for permanent water on ICEYE chips, and a paired bootstrap of the difference.
+
+    Whole scenes are resampled, not chips: chips of one scene share its viewing angle, brightness
+    and terrain, so treating them as independent would make the interval far too narrow.
+    """
+    from floodintel.accuracy import NOT_SCORED
+    from floodintel.train_joint import from_iceye
+
+    if len(scenes) < 2:
+        raise ValueError("comparing on ICEYE needs chips from at least two scenes")
+
+    def per_scene(m: tuple[WaterNet, ModelCard]) -> ChipCounts:
+        model, card = m
+        inter, union = [], []
+        for scene in scenes:
+            s = from_iceye(scene)
+            prob = predict_chips(model, card.scaling.apply(s.db + np.float32(s.offset_db)))
+            c = chip_counts(
+                prob > card.cut_off, s.label, np.isfinite(s.db) & (s.label != NOT_SCORED)
+            )
+            inter.append(int(c.intersection.sum()))
+            union.append(int(c.union.sum()))
+        return ChipCounts(np.array(inter, np.int64), np.array(union, np.int64))
+
+    a, b = per_scene(challenger), per_scene(champion)
+    return a.pooled_iou(), b.pooled_iou(), bootstrap_iou_diff(a, b, n_resamples)

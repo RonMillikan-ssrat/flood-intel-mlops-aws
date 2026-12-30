@@ -189,7 +189,7 @@ def test_cli(
     monkeypatch.setattr(
         iceye_chips, "load", lambda d, splits, n=None: [c for c in chips if c.split in splits]
     )
-    monkeypatch.setattr(iceye_chips, "download", lambda d, max_per_scene: 7)
+    monkeypatch.setattr(iceye_chips, "download", lambda d, splits, max_per_scene: 7)
     assert main(["data", "iceye-chips"]) == 0
     assert json.loads(capsys.readouterr().out)["chips"] == 7
     toml = tmp_path / "c.toml"
