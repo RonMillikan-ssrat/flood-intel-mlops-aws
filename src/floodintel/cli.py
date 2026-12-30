@@ -18,6 +18,7 @@
     floodintel accuracy MAP...          score water maps against public maps of permanent water
     floodintel registry promote         challenger -> champion if it passes the model check
                                         and is clearly better
+    floodintel registry import FILE     a checkpoint trained elsewhere -> challenger
     floodintel registry rollback        champion -> the version it replaced (or --to N)
     floodintel monitor profile LOC...   reference profile from map summaries (dirs, s3://, files)
     floodintel monitor check LOC...     new summaries or run reports against a profile;
@@ -458,11 +459,33 @@ def cmd_registry_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def _gate_scenes(args: argparse.Namespace) -> Any:
+    """ICEYE chips for the promotion gate. Missing chips stop it: deciding on Sentinel-1 alone
+    would quietly be the old rule (ADR 0017)."""
+    from floodintel import iceye_chips
+
+    try:
+        return iceye_chips.load(args.iceye_dir, (args.split,), args.max_chips)
+    except FileNotFoundError as e:
+        raise ValueError(
+            f"one of the models was trained on ICEYE scenes, so the gate needs ICEYE chips "
+            f"({e.filename} is missing): run `floodintel data iceye-chips` or set --iceye-dir"
+        ) from e
+
+
+def cmd_registry_import(args: argparse.Namespace) -> int:
+    from floodintel import tracking
+
+    _emit(tracking.import_checkpoint(args.checkpoint, args.note, args.name), args.out)
+    return 0
+
+
 def cmd_registry_promote(args: argparse.Namespace) -> int:
     from dataclasses import asdict
 
     from floodintel import sen1floods11, tracking
-    from floodintel.evaluate import compare_models
+    from floodintel.evaluate import compare_models, compare_models_iceye
+    from floodintel.modelcheck import trained_on_iceye
     from floodintel.promotion import decide
 
     challenger = tracking.alias_version(args.name, tracking.CHALLENGER)
@@ -481,15 +504,15 @@ def cmd_registry_promote(args: argparse.Namespace) -> int:
         model, card = _load_model(f"models:/{args.name}/{challenger}")
         report = check_model(model, card, tile=cfg.tile, pad=cfg.pad)
         model_check, failed = ("passed" if report.passed else "failed"), tuple(report.failed)
-    comparison = None
+    comparison = iceye = None
     if model_check != "failed" and champion is not None and champion != challenger:
+        new = _load_model(f"models:/{args.name}/{challenger}")
+        old = _load_model(f"models:/{args.name}/{champion}")
+        if trained_on_iceye(new[1]) or trained_on_iceye(old[1]):
+            scenes = _gate_scenes(args)
+            iceye = compare_models_iceye(new, old, scenes)
         data = sen1floods11.load(args.data_dir, (args.split,), args.max_chips)
-        comparison = compare_models(
-            _load_model(f"models:/{args.name}/{challenger}"),
-            _load_model(f"models:/{args.name}/{champion}"),
-            data,
-            split=args.split,
-        )
+        comparison = compare_models(new, old, data, split=args.split)
     decision = decide(
         challenger,
         champion,
@@ -499,6 +522,9 @@ def cmd_registry_promote(args: argparse.Namespace) -> int:
         args.dry_run,
         model_check=model_check,
         failed_checks=failed,
+        iceye=iceye,
+        max_flood_loss=args.max_flood_loss,
+        override_reason=args.override,
     )
     run_id = tracking.apply_promotion(decision, args.name)
     _emit({**asdict(decision), "mlflow_run_id": run_id}, args.out)
@@ -695,6 +721,15 @@ def build_parser() -> argparse.ArgumentParser:
     out(rr)
     rr.set_defaults(func=cmd_registry_resolve)
 
+    from floodintel.promotion import MAX_FLOOD_LOSS
+
+    ri = r.add_parser("import", help="register a checkpoint trained elsewhere, as challenger")
+    ri.add_argument("checkpoint")
+    ri.add_argument("--note", required=True, help="where it comes from; recorded on the version")
+    ri.add_argument("--name", default="floodintel-unet-vv")
+    out(ri)
+    ri.set_defaults(func=cmd_registry_import)
+
     rp = r.add_parser(
         "promote",
         help="make the challenger champion if its IoU gain's 95%% interval is above --min-gain",
@@ -703,6 +738,18 @@ def build_parser() -> argparse.ArgumentParser:
     data_dir(rp)
     rp.add_argument("--split", default="test", choices=["valid", "test"])
     rp.add_argument("--min-gain", type=float, default=0.0)
+    rp.add_argument(
+        "--max-flood-loss",
+        type=float,
+        default=MAX_FLOOD_LOSS,
+        help="with a model trained on ICEYE: the Sen1Floods11 IoU loss that must be ruled out",
+    )
+    rp.add_argument("--iceye-dir", default="data/iceye_chips")
+    rp.add_argument(
+        "--override",
+        metavar="REASON",
+        help="promote even if the comparison says no; recorded. Not past a failed model check",
+    )
     rp.add_argument("--max-chips", type=int)
     rp.add_argument("--dry-run", action="store_true", help="decide and log, move no aliases")
     rp.add_argument(

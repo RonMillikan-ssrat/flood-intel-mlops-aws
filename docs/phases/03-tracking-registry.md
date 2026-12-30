@@ -63,6 +63,8 @@ Two full training runs (40 epochs, all defaults), differing only in seed:
 
 ## Caveats
 
+- Models trained on ICEYE scenes are also compared on ICEYE scenes, and a checkpoint trained
+  elsewhere can be imported: [ADR 0017](../adr/0017-promotion-gate-with-iceye.md).
 - Promotion decisions use the test split. After many decisions, the current champion's test IoU
   is optimistic; each decision run records the numbers it was based on.
 - `mlruns.db` and `mlruns/` are local and gitignored: the registry lives only on the machine
