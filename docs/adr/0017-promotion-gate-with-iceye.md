@@ -1,6 +1,6 @@
 # ADR 0017: The promotion gate counts ICEYE scenes
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-29
 
 ## Context
@@ -35,6 +35,25 @@ about the half-width of the interval that 90 test chips give.
 
 Keeping it in use is then an override, with ADR 0016 as the reason. That is what happened; now the
 registry says so.
+
+## Result
+
+Run on 2026-12-29 with the two checkpoints from the bucket, imported as versions 1 and 2 of a new
+local registry (the original one was not found):
+
+| Test split | v1 | `joint2` | Change | 95% interval | Gate |
+|---|---|---|---|---|---|
+| ICEYE, 448 chips of 7 scenes, permanent water: IoU | 0.082 | 0.674 | +0.593 | +0.276 to +0.788 | clears 0 |
+| Sen1Floods11, 90 chips, floods: IoU | 0.568 | 0.553 | -0.016 | -0.062 to +0.021 | does not clear -0.05 |
+
+The gate refused `joint2`, as expected. The owner promoted it with an override: the system maps
+ICEYE scenes, where v1 finds almost no water, and a loss of flood skill is possible but not shown.
+The limit stays at 0.05. Version 2 is champion, tagged `overridden` with the reason.
+
+| Version | Checkpoint SHA-256 |
+|---|---|
+| 1 (v1) | `33bbdbe6bb4775a2f359bb0dfb2b2222587ad103355715e0ec265be58814816e` |
+| 2 (`joint2`) | `d76ec4a36e4e807e62f83764b5b0c86df688d1f97dd1b67d45a5037508354660` |
 
 ## Consequences
 
