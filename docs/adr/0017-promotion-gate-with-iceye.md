@@ -17,7 +17,7 @@ There the two are level, while on ICEYE scenes v1 misses nearly all water.
 
 | Topic | Decision | Alternatives considered |
 |---|---|---|
-| When ICEYE counts | If either model was trained on ICEYE scenes. Two Sentinel-1 models are compared as before | Always: every small retrain would need the ICEYE chips (7 GB to download) |
+| When ICEYE counts | If either model was trained on ICEYE scenes. Two Sentinel-1 models are compared as before | Always: every small retrain would need the ICEYE test chips |
 | The rule | The 95% interval of the IoU gain on the ICEYE test scenes is above `--min-gain`, **and** the interval of the change on Sen1Floods11 is above `-0.05` (`--max-flood-loss`) | ICEYE alone: its labels are permanent water, so a loss of flood skill would go unseen. One pooled score: hides which of the two moved |
 | Resampling | Whole ICEYE scenes | Chips: those of one scene share its angle, brightness and terrain, so the interval would be far too narrow |
 | Missing ICEYE chips | The gate stops with an error | Falling back to Sen1Floods11: quietly the old rule |
@@ -53,7 +53,7 @@ registry says so.
 ```bash
 uv run floodintel registry list          # v1 should be champion here
 uv run floodintel data download          # Sen1Floods11, 677 MB; skips what is there
-uv run floodintel data iceye-chips       # once: ~1 h, 7 GB downloaded
+uv run floodintel data iceye-chips --split test   # once: 7 of the 126 scenes
 aws s3 cp s3://floodintel-ACCOUNT/models/floodintel-resunet-joint2/model.pt joint2.pt
 uv run floodintel registry import joint2.pt --note "joint2, ADR 0014"
 uv run floodintel registry promote --dry-run        # the gate's answer; moves nothing

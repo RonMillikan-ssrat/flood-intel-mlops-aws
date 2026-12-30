@@ -99,9 +99,10 @@ def cmd_data_download(args: argparse.Namespace) -> int:
 
 
 def cmd_data_iceye_chips(args: argparse.Namespace) -> int:
-    from floodintel import iceye_chips
+    from floodintel import iceye_chips, sen1floods11
 
-    n = iceye_chips.download(args.iceye_dir, max_per_scene=args.max_chips)
+    splits = args.split or sen1floods11.SPLITS
+    n = iceye_chips.download(args.iceye_dir, splits, max_per_scene=args.max_chips)
     _emit({"iceye_dir": args.iceye_dir, "chips": n}, None)
     return 0
 
@@ -469,7 +470,8 @@ def _gate_scenes(args: argparse.Namespace) -> Any:
     except FileNotFoundError as e:
         raise ValueError(
             f"one of the models was trained on ICEYE scenes, so the gate needs ICEYE chips "
-            f"({e.filename} is missing): run `floodintel data iceye-chips` or set --iceye-dir"
+            f"({e.filename} is missing): run `floodintel data iceye-chips --split {args.split}` "
+            "or set --iceye-dir"
         ) from e
 
 
@@ -607,6 +609,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     di = d.add_parser("iceye-chips", help="cut labelled ICEYE chips out of the open data")
     di.add_argument("--iceye-dir", default="data/iceye_chips")
+    di.add_argument(
+        "--split",
+        action="append",
+        choices=["train", "valid", "test"],
+        help="only this split (repeatable; default: all). The promotion gate needs test",
+    )
     di.add_argument("--max-chips", type=int, help="first N chips per scene only")
     di.set_defaults(func=cmd_data_iceye_chips)
 

@@ -192,3 +192,14 @@ def test_import_promote_override_rollback(
     assert np.isfinite(logged.data.metrics["iceye_iou_challenger"])
 
     assert run("registry", "rollback", "--reason", "drill")["to"] == "1"
+
+
+def test_download_one_split(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gate needs 7 test scenes, not all 126."""
+    asked: list[object] = []
+    monkeypatch.setattr(
+        iceye_chips, "download", lambda d, splits, max_per_scene: len(asked.append(splits) or "")
+    )
+    assert main(["data", "iceye-chips", "--split", "test"]) == 0
+    assert main(["data", "iceye-chips"]) == 0
+    assert asked == [["test"], sen1floods11.SPLITS]
