@@ -83,10 +83,10 @@ TERRAFORM ?= terraform
 infra-check:  ## Terraform fmt and validate for infra/aws (no cloud access needed), shellcheck of the job scripts
 	$(TERRAFORM) fmt -recursive -check infra/aws
 	# own data dir: never touches the real backend configuration in .terraform/
-	for d in infra/aws/bootstrap infra/aws; do \
+	for d in infra/aws/bootstrap infra/aws infra/aws/forecast; do \
 	  TF_DATA_DIR=.terraform-validate $(TERRAFORM) -chdir=$$d init -backend=false -input=false >/dev/null && \
 	  TF_DATA_DIR=.terraform-validate $(TERRAFORM) -chdir=$$d validate || exit 1; done
-	shellcheck --severity=warning scripts/aws_job.sh infra/aws/grant_*.sh
+	shellcheck --severity=warning scripts/aws_job.sh scripts/forecast_deploy.sh infra/aws/grant_*.sh
 	# the instance startup script as Terraform renders it: escaped dollars undone, values filled in
 	sed -e 's/\$$\$${/$${/g' -e 's/\$${bucket}/floodintel-0/g' -e 's/\$${region}/us-east-1/g' \
 	  -e 's/\$${registry}/0.dkr.ecr.us-east-1.amazonaws.com/g' -e 's|\$${log_group}|/floodintel/jobs|g' \

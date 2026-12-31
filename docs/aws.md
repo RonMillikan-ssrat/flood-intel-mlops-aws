@@ -170,6 +170,32 @@ To publish the page for a run again (or for a run made before `--status` existed
 floodintel status publish s3://floodintel-$ACCOUNT/runs/<id> --to s3://floodintel-status-$ACCOUNT
 ```
 
+## The daily flood forecast
+
+Why it is built this way, and its cost: [ADR 0019](adr/0019-daily-forecast-on-lambda.md).
+
+**The owner, once, in CloudShell** (upload `infra/aws/grant_forecast_roles.sh` first). The second
+command asks for the USGS key without showing it:
+
+```bash
+bash grant_forecast_roles.sh
+read -rsp "USGS key: " K && aws ssm put-parameter --region us-east-1 \
+  --name /floodintel/usgs-api-key --type SecureString --value "$K" --overwrite; unset K
+```
+
+**Then, with `floodintel-claude`'s key, docker and terraform:**
+
+```bash
+scripts/forecast_deploy.sh model
+scripts/forecast_deploy.sh image
+ALARM_EMAIL=you@example.com scripts/forecast_deploy.sh plan
+ALARM_EMAIL=you@example.com scripts/forecast_deploy.sh apply
+scripts/forecast_deploy.sh run
+curl -s "$(scripts/forecast_deploy.sh url)gauges/BOLT2"
+```
+
+Confirm the e-mail from AWS, or the alarms reach nobody. A new version is `image`, then `apply`.
+
 ## Taking it down
 
 `terraform -chdir=infra/aws destroy` removes everything but the data bucket while it holds

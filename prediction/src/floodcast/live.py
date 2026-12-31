@@ -35,6 +35,7 @@ MEMBERS = range(1, 7)
 HISTORY = pd.Timedelta(days=4)
 Fetch = Callable[[str], bytes]
 _hdf5 = threading.Lock()  # the library is not made for several threads
+_places: dict[tuple[int, bytes], np.ndarray] = {}  # where the wanted ids are: the same in all files
 
 
 def fetch(url: str, tries: int = 5) -> bytes:
@@ -74,9 +75,12 @@ def read_flows(body: bytes, reaches: np.ndarray) -> np.ndarray:
         scale = float(np.ravel(flow.attrs.get("scale_factor", 1.0))[0])
         offset = float(np.ravel(flow.attrs.get("add_offset", 0.0))[0])
         fill = np.ravel(flow.attrs.get("_FillValue", np.nan))[0]
-    order = np.argsort(ids)
-    at = np.clip(np.searchsorted(ids, reaches, sorter=order), 0, len(ids) - 1)
-    at = order[at]
+    known = (len(ids), reaches.tobytes())
+    at = _places.get(known)
+    if at is None or not np.array_equal(ids[at] == reaches, np.isin(reaches, ids[at])):
+        order = np.argsort(ids)
+        at = order[np.clip(np.searchsorted(ids, reaches, sorter=order), 0, len(ids) - 1)]
+        _places[known] = at
     out = raw[at] * scale + offset
     out[(ids[at] != reaches) | (raw[at] == fill)] = np.nan
     return out

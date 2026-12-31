@@ -1,8 +1,9 @@
-"""python -m floodcast cv|fit|test|compare|forecast --data DIR
+"""python -m floodcast cv|fit|test|gauges|compare|forecast --data DIR
 
 cv    score the recipe on the training years, each year held out in turn
 fit   fit it on all training years and save it
 test  score the saved model on 2024 and 2025: once. A second run needs --again REASON
+gauges    write gauges.json, which the daily run on AWS needs next to the model
 compare   check NOAA's live files against the archive for one day (about 700 MB)
 forecast  today's chances from live sources (about 10 GB: meant to run on AWS, in us-east-1)
 """
@@ -81,7 +82,7 @@ def show(rows: pd.DataFrame) -> dict[str, object]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="floodcast", description=__doc__)
-    p.add_argument("command", choices=["cv", "fit", "test", "compare", "forecast"])
+    p.add_argument("command", choices=["cv", "fit", "test", "gauges", "compare", "forecast"])
     p.add_argument("--data", type=Path, default=Path("data"))
     p.add_argument("--again", metavar="REASON", help="score the test years once more; recorded")
     p.add_argument("--date", type=pd.Timestamp, help="the day of the 12 UTC run")
@@ -97,6 +98,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         blob = pickle.dumps(Model.fit(load(args.data, TRAIN)))
         model_path.write_bytes(blob)
         print(f"Saved: {model_path}  sha256 {hashlib.sha256(blob).hexdigest()}")
+    elif args.command == "gauges":
+        gauges_of(args.data, TEST[0]).to_json(out / "gauges.json", orient="records", indent=1)
+        print(f"Saved: {out / 'gauges.json'}")
     elif args.command == "compare":
         if args.date is None:
             p.error("--date is needed: a day of the last four weeks that the archive has")
