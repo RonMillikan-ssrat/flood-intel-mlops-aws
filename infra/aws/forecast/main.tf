@@ -53,7 +53,7 @@ resource "aws_lambda_function" "daily" {
   role          = "${local.role}/floodcast-daily"
   package_type  = "Image"
   image_uri     = local.image
-  memory_size   = 4096 # also sets its share of CPU and network: it reads 10 GB
+  memory_size   = 3008 # the most a new account may use; also sets its share of CPU
   timeout       = 900
   environment {
     variables = {
