@@ -42,8 +42,14 @@ def load_forecasts(paths: list[Path]) -> pd.DataFrame:
     f["issued"] = pd.to_datetime(f.reference_time.str[:19])
     f = f[f.issued.dt.hour == ISSUE_HOUR].dropna(subset=["max_1"])
     flows = ["first_flow", *(f"max_{d}" for d in DAYS)]
-    f = f[["feature_id", "issued", "ensemble", *flows]]
-    parts = [f]
+    return summarise_members(f[["feature_id", "issued", "ensemble", *flows]])
+
+
+def summarise_members(f: pd.DataFrame) -> pd.DataFrame:
+    """Fill the blank reach, then reduce the members to their mean, highest and lowest."""
+    flows = ["first_flow", *(f"max_{d}" for d in DAYS)]
+    f = f.dropna(subset=["max_1"])
+    parts = [f[~f.feature_id.isin(SUM_OF)]]
     for reach, sources in SUM_OF.items():
         up = f[f.feature_id.isin(sources)].groupby(["issued", "ensemble"])[flows]
         total = up.sum(min_count=len(sources)).dropna().reset_index()
