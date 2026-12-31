@@ -68,7 +68,7 @@ case "${1:-}" in
     [ -z "${2:-}" ] || payload="{\"date\": \"$2\"}"
     out=$(mktemp)
     echo "running floodcast-daily: a few minutes"
-    AWS_MAX_ATTEMPTS=1 aws lambda invoke --region "$REGION" --function-name floodcast-daily \
+    AWS_MAX_ATTEMPTS=1 aws --no-cli-pager lambda invoke --region "$REGION" --function-name floodcast-daily \
       --cli-binary-format raw-in-base64-out --payload "$payload" --cli-read-timeout 910 \
       --query '{status: StatusCode, error: FunctionError}' "$out"
     cat "$out"

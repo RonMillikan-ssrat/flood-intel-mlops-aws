@@ -1,6 +1,6 @@
 # ADR 0019: The daily flood forecast runs on Lambda
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-30
 
 ## Context
@@ -28,6 +28,15 @@ Estimated, not measured, at list prices: Lambda and Scheduler inside the free al
 inside the free ten; about 1 GB of images at $0.10 a month; log and file storage in cents. **Under
 $1 a month.** The API is public and could be called a great deal: the account's budget alarm is the
 guard, and `terraform -chdir=infra/aws/forecast destroy` takes everything down.
+
+## First run
+
+2026-12-30, by hand, of that day's 12 UTC forecast: 44 gauges forecast, 3 left out because they had
+too few days to train on (ADDT2, BAKT2, LCTT2). It took 4 min 16 s including the cold start, against
+a limit of 15 minutes. The API answered for all and for one gauge.
+
+The job was planned with 4,096 MB; a new AWS account may use 3,008 MB, so it has that. At that size
+and time a month of runs is about 23,000 GB-seconds, 6% of the free allowance of 400,000.
 
 ## Permissions
 
