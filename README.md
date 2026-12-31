@@ -28,7 +28,7 @@ assuming any background.
 ### Try the live forecast
 
 A model makes a new forecast every day for 44 river gauges around Houston and publishes the chance of
-flooding on each of the next five days:
+flooding on each of the next five days. **[See it on a map](https://floodintel-status-423360723965.s3.us-east-1.amazonaws.com/prediction/map.html)**, or ask the API:
 
 ```bash
 curl -s https://mijjzs4y4gebnvtvxno5ez4b4q0aweha.lambda-url.us-east-1.on.aws/gauges        # every gauge, highest chance first

@@ -196,6 +196,11 @@ curl -s "$(scripts/forecast_deploy.sh url)gauges/BOLT2"
 
 Confirm the e-mail from AWS, or the alarms reach nobody. A new version is `image`, then `apply`.
 
+**The map page:** `scripts/forecast_deploy.sh map` publishes `prediction/map/` next to the forecast and
+prints the address. The page reads `latest.json` whenever it is opened, so it follows the daily run by
+itself and is published again only when the page changes. It loads Leaflet from unpkg (checked by
+hash) and the base map from USGS.
+
 ## Taking it down
 
 `terraform -chdir=infra/aws destroy` removes everything but the data bucket while it holds
