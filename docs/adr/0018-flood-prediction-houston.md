@@ -138,7 +138,17 @@ close to that of the training years (0.398).
 
 These years are used now. A change to the model needs new ones to be judged on.
 
-## Open
+## Live sources for the daily run
 
-- Where the daily run gets its forecasts: NOAA's bucket on AWS has the short-range forecast;
-  whether it has the medium range is to be checked.
+| What | Where | Why |
+|---|---|---|
+| Forecast flows | `s3://noaa-nwm-pds`, `nwm.<date>/medium_range_mem1` to `mem6`, 12 UTC run | All six members, hourly, in us-east-1 like this project. Looked at on 2026-12-30: 14 MB a file, 720 files for five days, complete at about 18:35 UTC |
+| Levels | USGS Water Data API, up to the issue time | The source the model was trained on |
+
+Not used: NOAA's web service (NWPS), which returned no medium-range data for the reach at Boling on
+the day it was tried and is not supported around the clock; Google's archive, with its gaps in 2026.
+
+`python -m floodcast compare` checks that the live files hold the same flows as the archive.
+
+The forecast is published about seven hours after its issue time, so of "one day ahead" some 17 hours
+are left.
