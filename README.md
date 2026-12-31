@@ -25,6 +25,19 @@ assuming any background.
 2. **Flood prediction (forecast):** given river-flow forecasts, estimate where and when flooding is
    likely *before* a satellite sees it.
 
+### Try the live forecast
+
+A model makes a new forecast every day for 44 river gauges around Houston and publishes the chance of
+flooding on each of the next five days:
+
+```bash
+curl -s https://mijjzs4y4gebnvtvxno5ez4b4q0aweha.lambda-url.us-east-1.on.aws/gauges        # every gauge, highest chance first
+curl -s https://mijjzs4y4gebnvtvxno5ez4b4q0aweha.lambda-url.us-east-1.on.aws/gauges/BOLT2  # one gauge, day by day
+```
+
+It is experimental, not an official forecast: for decisions, see [water.noaa.gov](https://water.noaa.gov).
+How it did on two years it had never seen: [ADR 0018](docs/adr/0018-flood-prediction-houston.md).
+
 ## Data
 
 All data is public. Nothing large is committed (see [`data/README.md`](data/README.md)).
