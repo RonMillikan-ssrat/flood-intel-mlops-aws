@@ -101,6 +101,12 @@ jobs:
           cache-from: type=gha,scope=mlflow
           cache-to: type=gha,scope=mlflow,mode=max
 
+      - name: Build the flood forecast image and load what it needs
+        run: |
+          docker build --provenance=false -f docker/floodcast.Dockerfile -t floodcast:dev .
+          docker run --rm --entrypoint python floodcast:dev -c \
+            "import boto3, h5py, lightgbm, floodcast.api, floodcast.daily; print('ok')"
+
       - name: Image sizes
         run: docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep floodintel
 
