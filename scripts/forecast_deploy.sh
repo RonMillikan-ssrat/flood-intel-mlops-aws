@@ -8,6 +8,7 @@
 #   scripts/forecast_deploy.sh apply           # terraform asks before it changes anything
 #   scripts/forecast_deploy.sh run [DATE]      # one forecast now (or of DATE), and wait for it
 #   scripts/forecast_deploy.sh url             # the address of the API
+#   scripts/forecast_deploy.sh map             # publish the map page and print its address
 #
 # ALARM_EMAIL=you@example.com with plan and apply: who hears of failed runs.
 set -euo pipefail
@@ -79,8 +80,17 @@ case "${1:-}" in
     $TF output -raw api_url
     echo
     ;;
+  map)
+    # reads latest.json next to it, so it needs publishing only when the page itself changes
+    page="floodintel-status-${ACCOUNT}"
+    aws s3 cp prediction/map/places.json "s3://$page/prediction/places.json" \
+      --content-type application/json --cache-control "public, max-age=300"
+    aws s3 cp prediction/map/map.html "s3://$page/prediction/map.html" \
+      --content-type "text/html; charset=utf-8" --cache-control "public, max-age=300"
+    echo "https://$page.s3.${REGION}.amazonaws.com/prediction/map.html"
+    ;;
   *)
-    sed -n '2,14p' "$0"
+    sed -n '2,15p' "$0"
     exit 1
     ;;
 esac
