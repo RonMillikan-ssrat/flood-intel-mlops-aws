@@ -1,0 +1,6 @@
+# Build context = repo root; used for docker/floodcast.Dockerfile instead of .dockerignore
+*
+!prediction/pyproject.toml
+!prediction/uv.lock
+!prediction/src/
+**/__pycache__
