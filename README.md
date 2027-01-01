@@ -1,42 +1,73 @@
 # flood-intel-mlops-aws
 
-Taking flood science from a researcher's notebook to a production system.
+Where is a river likely to flood, and where is the water now? This project answers both, and takes
+each answer from a research notebook to a system that runs on AWS.
 
-**This is the AWS version.** Up to v0.3.0 the project ran its cloud jobs on Google Cloud (that
-history is in this repository); from v0.4.0 the cloud parts here use AWS (S3, ECR, EC2 spot, CloudWatch) instead, and a public status page shows runs, the
-model and recent water maps on a web site. See [ADR 0012](docs/adr/0012-aws.md) and
-[the AWS setup](docs/aws.md).
+[![Map of river gauges around Houston, colored by chance of flooding](docs/img/houston-map.png)](https://floodintel-status-423360723965.s3.us-east-1.amazonaws.com/prediction/map.html)
 
-The project follows the path a first software engineer on a small flood science team would take:
-start from the kind of notebooks a scientist writes, then add packaging, tests, experiment tracking,
-containers, CI/CD, orchestration, cloud processing, monitoring and, finally, flood *prediction*
-from hydrologic forecasts. Each phase is a separate, documented step, so the history shows
-*why* each piece was added, not only what it is.
+**[Open the live Houston map](https://floodintel-status-423360723965.s3.us-east-1.amazonaws.com/prediction/map.html)**: a new forecast every day for 44 river gauges. Few or no
+colored dots means a quiet week.
 
-New to the project? [The project in plain language](docs/flood-intel-mlops-explained.pdf) (PDF,
-9 pages) explains every part, how the parts fit together and where each one lives, without
-assuming any background.
+## Two parts
 
-## The science problem
+| | Flood prediction | Flood mapping |
+|---|---|---|
+| Question | Will this river reach flood stage in the next 5 days? | Which parts of this satellite image are water? |
+| Where | Around Houston | Anywhere a radar satellite has looked; so far from East Java to Lake Victoria |
+| Input | NOAA river-flow forecasts, USGS water levels | ICEYE and Sentinel-1 radar images |
+| Model | Boosted trees and logistic regression | U-Net, a neural network for images |
+| Runs | Every day on AWS Lambda, by itself | On an AWS spot machine, when started |
+| See it | [Map](https://floodintel-status-423360723965.s3.us-east-1.amazonaws.com/prediction/map.html), [API](https://mijjzs4y4gebnvtvxno5ez4b4q0aweha.lambda-url.us-east-1.on.aws/gauges) | [Recent water maps](https://floodintel-status-423360723965.s3.amazonaws.com/widget.html) |
+| Code | [`prediction/`](prediction) | [`src/floodintel/`](src/floodintel) |
 
-1. **Flood mapping (observed):** given a synthetic aperture radar (SAR) image, mark which pixels are
-   flood water. Calm water reflects radar away from the satellite, so it appears dark. A threshold
-   gets surprisingly far, and a learned model does better around vegetation, cities and wind-roughened water.
-2. **Flood prediction (forecast):** given river-flow forecasts, estimate where and when flooding is
-   likely *before* a satellite sees it.
+**Why the places differ.** Radar satellites see the whole world, so mapping can work where nobody
+measures the rivers. Prediction needs rivers that are measured: years of water levels, an official
+flood stage and a river-flow forecast for each gauge. Around Houston all three are public.
 
-### Try the live forecast
+**How they belong together.** They are two stages of the same flood: prediction says where to look
+before it comes, mapping shows where the water went. One small flood science team would build both,
+with the same tests, reviews and deployment. They do not feed each other yet. The next step is one
+Houston flood seen by both.
 
-A model makes a new forecast every day for 44 river gauges around Houston and publishes the chance of
-flooding on each of the next five days. **[See it on a map](https://floodintel-status-423360723965.s3.us-east-1.amazonaws.com/prediction/map.html)**, or ask the API:
+## How good are they?
+
+**Prediction** was tested once, on 2024 and 2025, years that the model had never seen. The score is
+Brier skill: 0 is no better than the average rate of floods, 1 is perfect.
+
+| | Score | Gain of the model (95% interval) |
+|---|---|---|
+| **This model** | **0.380** | |
+| NOAA's National Water Model alone | 0.281 | +0.099 (+0.023 to +0.220) |
+| The level stays as it is | 0.251 | +0.128 (+0.002 to +0.325) |
+
+It passed the criterion set beforehand, but narrowly, and on only 13 storms. From day 4 on it is not
+clearly better than NOAA's model. Details: [ADR 0018](docs/adr/0018-flood-prediction-houston.md).
+
+**Mapping** finds 50.6% of the known permanent water in a trial of 8 ICEYE scenes, two of them used
+in training; the first model found 6.6%. How well it finds *flood* water in ICEYE images is not
+known, because the open images have no flood labels. Details: [ADR 0016](docs/adr/0016-switch-to-joint2.md).
+
+## Ask the API
 
 ```bash
 curl -s https://mijjzs4y4gebnvtvxno5ez4b4q0aweha.lambda-url.us-east-1.on.aws/gauges        # every gauge, highest chance first
 curl -s https://mijjzs4y4gebnvtvxno5ez4b4q0aweha.lambda-url.us-east-1.on.aws/gauges/BOLT2  # one gauge, day by day
 ```
 
-It is experimental, not an official forecast: for decisions, see [water.noaa.gov](https://water.noaa.gov).
-How it did on two years it had never seen: [ADR 0018](docs/adr/0018-flood-prediction-houston.md).
+The forecast is experimental, not official: for decisions, see [water.noaa.gov](https://water.noaa.gov).
+
+## How it was built
+
+The project follows the path of a first software engineer on a small flood science team: start from
+the notebooks a scientist writes, then add packaging, tests, experiment tracking, containers, CI/CD,
+orchestration, cloud processing, monitoring and, last, prediction. Each phase is a separate,
+documented step, so the history shows *why* each piece was added.
+
+Up to v0.3.0 the cloud jobs ran on Google Cloud; from v0.4.0 they run on AWS
+([ADR 0012](docs/adr/0012-aws.md), [setup](docs/aws.md)).
+
+[The project in plain language](docs/flood-intel-mlops-explained.pdf) (PDF, 9 pages) explains the
+mapping part without assuming any background.
 
 ## Data
 
